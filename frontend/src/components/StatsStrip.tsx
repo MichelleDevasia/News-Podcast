@@ -16,7 +16,7 @@ export const StatsStrip: React.FC<StatsStripProps> = ({
   onRetry,
 }) => {
   return (
-    <section className="stats-strip-container" aria-label="Global Coverage Statistics">
+    <section className="stats-strip-container" aria-label="India Coverage Statistics">
       <div className="stats-strip-inner">
         {loading && (
           <div className="stats-loading">
@@ -45,9 +45,9 @@ export const StatsStrip: React.FC<StatsStripProps> = ({
             <div className="stat-divider" aria-hidden="true"></div>
 
             <div className="stat-card">
-              <span className="stat-number">{options.countries.length}</span>
-              <span className="stat-label">Global Editions</span>
-              <span className="stat-sub">Regional news bureaus</span>
+              <span className="stat-number">{options.states_uts.filter(entry=>entry.type!=='all').length}</span>
+              <span className="stat-label">States & Union Territories</span>
+              <span className="stat-sub">All India and regional reporting</span>
             </div>
 
             <div className="stat-divider" aria-hidden="true"></div>

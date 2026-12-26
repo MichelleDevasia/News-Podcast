@@ -16,13 +16,15 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
   onFetchNews,
   onClose,
 }) => {
-  const [country, setCountry] = useState<string>('in');
+  const country = 'IN' as const;
   const [categories, setCategories] = useState<string[]>(['General']);
-  const [window, setWindow] = useState<NonNullable<NewsRequest['date_window']>>('7d');
+  const [window, setWindow] = useState<NonNullable<NewsRequest['date_window']>>('48h');
   const [minutes, setMinutes] = useState(5);
+  const [state,setState] = useState('');
+  const [cityKeyword,setCityKeyword] = useState('');
   const [query, setQuery] = useState<string>('');
   const [maxArticles, setMaxArticles] = useState<number>(5);
-  const [language, setLanguage] = useState<string>('en');
+  const [language, setLanguage] = useState<NewsRequest['language']>('en');
   const [accent, setAccent] = useState<string>('com');
   const [autoTranslate, setAutoTranslate] = useState<boolean>(true);
 
@@ -31,6 +33,8 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
     e.preventDefault();
     onFetchNews({
       country,
+      state,city_keyword:cityKeyword.trim(),region_keywords:[],
+      lookback_days:options?.date_windows.find(option=>option.code===window)?.days ?? 2,
       category: categories[0], categories, date_window: window,
       query: query.trim() || undefined,
       max_articles: maxArticles,
@@ -69,20 +73,8 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
             <label htmlFor="country-select" className="field-label">
               <span>🌍 News Location / Edition</span>
             </label>
-            <select
-              id="country-select"
-              className="field-select"
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              disabled={loading}
-            >
-              {options?.countries.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.label}
-                </option>
-              )) || <option value="in">India (in)</option>}
-            </select>
-            <span className="field-hint">Filters stories from regional national feeds</span>
+            <div id="country-select" className="field-select">{options?.countries[0]?.name ?? 'India'}</div>
+            <span className="field-hint">Indian news only</span>
           </div>
 
           <div className="form-field">
@@ -110,10 +102,22 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
             <span className="field-hint">Hold Ctrl or Command to select multiple categories.</span>
           </div>
 
+          <div className="form-field">
+            <label htmlFor="state-select" className="field-label">State / Union Territory</label>
+            <select id="state-select" className="field-select" value={state} disabled={loading}
+              onChange={event=>setState(event.target.value)}>
+              {options?.states_uts.map(entry=><option key={entry.code} value={entry.code}>{entry.label}</option>) ?? <option value="">All India</option>}
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="city-input" className="field-label">City / Topic focus (Optional)</label>
+            <input id="city-input" className="field-input" value={cityKeyword} disabled={loading}
+              maxLength={200} onChange={event=>setCityKeyword(event.target.value)} placeholder="Optional city or topic" />
+          </div>
+
           <label className="form-field">Publication window
             <select className="field-select" value={window} onChange={e => setWindow(e.target.value as typeof window)}>
-              <option value="today">Today (UTC)</option><option value="24h">Last 24 hours</option>
-              <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
+              {options?.date_windows.map(option=><option key={option.code} value={option.code}>{option.label}</option>) ?? <option value="48h">Last 48 hours</option>}
             </select>
           </label>
           <label className="form-field">Target episode length
@@ -147,8 +151,8 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
               <input
                 id="count-range"
                 type="range"
-                min={2}
-                max={15}
+                min={1}
+                max={50}
                 step={1}
                 className="field-range"
                 value={maxArticles}
@@ -171,7 +175,7 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
               id="lang-select"
               className="field-select"
               value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              onChange={(e) => setLanguage(e.target.value as NewsRequest["language"])}
               disabled={loading}
             >
               {options?.languages.map((l) => (

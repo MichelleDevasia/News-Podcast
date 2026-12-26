@@ -5,10 +5,12 @@ import { FeaturedHero } from './components/FeaturedHero';
 import { BriefingForm } from './components/BriefingForm';
 import { NewsSection } from './components/NewsSection';
 import { PodcastPlayer } from './components/PodcastPlayer';
+import { PipelineStatus } from './components/PipelineStatus';
+import { episodeRequest, storyCards, hasProviderFailures } from './services/pipeline';
 import { StatsStrip } from './components/StatsStrip';
-import { getOptions, getHealth, fetchNews, generatePodcastAudio } from './services/api';
+import { getOptions, getHealth, fetchNews, generatePodcastAudio, ApiError } from './services/api';
 import type { OptionsResponse } from './types/options';
-import type { NewsRequest, NewsResponse, PodcastRequest } from './types/news';
+import type { NewsRequest, NewsResponse, PipelineMeta } from './types/news';
 import './App.css';
 
 function getInitialTheme(): 'dark' | 'light' {
@@ -35,6 +37,7 @@ function App() {
   const [loadingNews, setLoadingNews] = useState<boolean>(false);
   const [newsError, setNewsError] = useState<string | null>(null);
   const [newsData, setNewsData] = useState<NewsResponse | null>(null);
+  const [pipelineMeta,setPipelineMeta] = useState<PipelineMeta|null>(null);
   const [currentRequest, setCurrentRequest] = useState<NewsRequest | null>(null);
 
   // Podcast audio state
@@ -102,26 +105,37 @@ function App() {
     const request: NewsRequest = {
       ...currentRequest,
       categories: [category],
-      country: currentRequest?.country ?? 'in',
+      country: 'IN',
       category: category,
-      max_articles: 5,
+      max_articles: currentRequest?.max_articles ?? 5,
       language: currentRequest?.language ?? 'en',
       strict_country: true,
       strict_category: true,
-      auto_translate: true,
+      auto_translate: currentRequest?.auto_translate ?? true,
     };
     handleFetchNews(request);
   };
 
   // Fetch News from Backend
   const handleFetchNews = async (request: NewsRequest, accent = selectedAccent, minutes = targetMinutes) => {
+    request = {
+      ...request,
+      country:'IN',state:request.state ?? '',city_keyword:request.city_keyword ?? '',
+      target_minutes: request.target_minutes ?? minutes,
+      region_keywords: request.region_keywords ?? [],
+      date_window: request.date_window ?? '48h',
+      lookback_days: request.lookback_days ?? ({today:1,'24h':1,'48h':2,'72h':3,'7d':7,'14d':14,'30d':30})[request.date_window ?? '48h'],
+      strict_country: true,
+      strict_category: true,
+    };
     newsController.current?.abort();
     const controller = new AbortController();
     newsController.current = controller;
     const version = ++versionRef.current;
     setSelectedAccent(accent);
-    setTargetMinutes(minutes);
+    setTargetMinutes(request.target_minutes ?? minutes);
     setNewsData(null);
+    setPipelineMeta(null);
     setPodcastError(null);
     setLoadingPodcast(false);
     setLoadingNews(true);
@@ -135,25 +149,20 @@ function App() {
       const result = await fetchNews(request, controller.signal);
       if (version !== versionRef.current) return;
       setNewsData(result);
-      const returned=result.total_main+result.total_mini;
-      if(returned<request.max_articles) setNewsError('Found '+returned+' verified stories out of '+request.max_articles+' requested. '+(result.diagnostics?.freshness_notice || ''));
-      if(result.diagnostics?.freshness_notice) setNewsError(result.diagnostics?.freshness_notice);
-      if (result.status === 'partial') {
-        const failures = Object.entries(result.diagnostics.providers)
-          .filter(([, status]) => status === 'failed').map(([provider]) => provider);
-        const notices = failures.map(provider => provider + ' could not retrieve news.');
-        if (result.diagnostics.translation_failures) {
-          notices.push(result.diagnostics.translation_failures + ' stories excluded because translation could not be verified.');
-        }
-        setNewsError(notices.join(' '));
-      }
+      setPipelineMeta(result.pipeline_meta ?? null);
+      const notices=result.pipeline_meta?.warnings ?? [];
+      setNewsError(result.pipeline_meta && hasProviderFailures(result.pipeline_meta) && result.pipeline_meta.fill_summary.shortfall>0 ? notices.join(' ') : null);
       // Scroll to news results after brief pause
       setTimeout(() => {
         resultsRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 150);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to retrieve news from backend';
-      if (version === versionRef.current) setNewsError(msg);
+      if (version === versionRef.current) {
+        const meta=err instanceof ApiError ? err.pipelineMeta ?? null : null;
+        setNewsError(!meta || (hasProviderFailures(meta) && meta.fill_summary.shortfall>0) ? msg : null);
+        setPipelineMeta(meta);
+      }
     } finally {
       if (version === versionRef.current) setLoadingNews(false);
     }
@@ -167,22 +176,7 @@ function App() {
     setLoadingPodcast(true);
     setPodcastError(null);
 
-    const podcastReq: PodcastRequest = {
-      mode,
-      minutes: targetMinutes,
-      category: newsData.category,
-      language: currentRequest.language || 'en',
-      accent: selectedAccent,
-      main_articles: newsData.main_articles.map((a) => ({
-        title: a.title,
-        summary: a.summary,
-        enriched_context: a.enriched_context,
-      })),
-      mini_articles: newsData.mini_articles.map((m) => ({
-        title: m.title,
-        enriched_context: m.enriched_context,
-      })),
-    };
+    const podcastReq = episodeRequest(newsData,currentRequest,selectedAccent,targetMinutes,mode);
 
     try {
       const episode = await generatePodcastAudio(podcastReq);
@@ -222,8 +216,8 @@ function App() {
       {/* Main Editorial Hero Section with 3D Globe */}
       <FeaturedHero
         theme={theme}
-        articles={newsData?.main_articles || []}
-        miniArticles={newsData?.mini_articles || []}
+        articles={newsData ? storyCards(newsData) : []}
+        miniArticles={[]}
         selectedCategory={selectedCategory}
         onOpenBriefingStudio={handleOpenStudio}
       />
@@ -284,6 +278,8 @@ function App() {
         </div>
       )}
 
+      <PipelineStatus meta={pipelineMeta} onRetry={currentRequest&&!newsError?()=>handleFetchNews(currentRequest):undefined} />
+
       {/* News Results Section */}
       {newsData && (
         <div ref={resultsRef}>
@@ -335,7 +331,7 @@ function App() {
               <div className="step-num">01</div>
               <h3 className="step-title">Multi-Source Wire Retrieval</h3>
               <p className="step-text">
-                Live international dispatches fetched across {options?.countries.length || 11} national editions with automatic RSS fallback.
+                Indian reporting retrieved across states and union territories through the shared provider pipeline.
               </p>
             </div>
 

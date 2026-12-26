@@ -1,4 +1,6 @@
 import React, {useEffect, useState} from 'react';
+import { MATCH_SCOPE_LABELS } from '../services/matchScope';
+import { storyCards, orderedStories } from '../services/pipeline';
 import type { NewsResponse } from '../types/news';
 import './NewsSection.css';
 
@@ -13,7 +15,9 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
   loadingPodcast,
   onGeneratePodcast,
 }) => {
-  const { main_articles, mini_articles, category, country, source, sentiment_summary } = newsData;
+  const { category,country,source,sentiment_summary } = newsData;
+  const main_articles=newsData.stories ? storyCards(newsData) : newsData.main_articles;
+  const mini_articles=newsData.stories ? [] : newsData.mini_articles;
 
   const [speechNotice,setSpeechNotice] = useState('');
   useEffect(()=>()=>window.speechSynthesis?.cancel(),[newsData]);
@@ -28,7 +32,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
     setSpeechNotice('');speech.speak(utterance);
   }
   const attribution = newsData.diagnostics?.attributions || [];
-  const totalArticles = main_articles.length + mini_articles.length;
+  const totalArticles = orderedStories(newsData).length;
 
   if (totalArticles === 0) {
     return (
@@ -56,7 +60,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
           <div className="section-edition-tag">
             <span>CURATED DISPATCH • {country.toUpperCase()}</span>
             <span className="source-badge-indicator">
-              {source === 'mixed' ? 'Multiple news providers' : source === 'gnews' ? 'GNews' : source === 'newsdata' ? 'NewsData.io Wire' : 'Google News RSS Wire'}
+              {source === 'mixed' ? 'Multiple news providers' : source}
             </span>
           </div>
           <h2 className="news-section-title">
@@ -113,7 +117,8 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
           <article className="lead-newspaper-article">
             <div className="article-badge-bar">
               <span className="article-badge badge-cat">{category}</span>
-              <span className="article-badge badge-source">{leadArticle.source_id}</span>
+              <span className="article-badge badge-cat" title={leadArticle.match_reason}>{MATCH_SCOPE_LABELS[leadArticle.match_scope ?? 'exact']}</span>
+              <span className="article-badge badge-source">{leadArticle.source_id} {leadArticle.providers?.length ? ' / '+leadArticle.providers.join(', ') : ''}</span>
               <span className="article-badge badge-score">Match Score: {leadArticle.score}</span>
             </div>
 
@@ -123,9 +128,11 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
               </a>
             </h3>
 
-            <p className="lead-article-summary">{leadArticle.summary}</p>
+            {leadArticle.translation_status==='failed' && <p>Translation unavailable; original source text shown.</p>}
+            <p className="lead-article-summary">{leadArticle.summary || leadArticle.enriched_context?.[0]}</p>
 
             <div className="article-footer">
+              <small>{leadArticle.context_characters ?? 0} context characters</small>
               <span className="article-date">📅 {leadArticle.pub_date}</span>
               {leadArticle.link && leadArticle.link !== '#' && (
                 <a
@@ -146,8 +153,9 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
           {secondaryArticles.map((art, idx) => (
             <article key={idx} className="secondary-newspaper-article">
               <div className="article-badge-bar">
-                <span className="article-badge badge-source">{art.source_id}</span>
+                <span className="article-badge badge-source">{art.source_id} {art.providers?.length ? ' / '+art.providers.join(', ') : ''}</span>
                 <span className="article-badge badge-score">Score: {art.score}</span>
+                <span className="article-badge badge-cat" title={art.match_reason}>{MATCH_SCOPE_LABELS[art.match_scope ?? 'exact']}</span>
               </div>
 
               <h4 className="secondary-article-headline">
@@ -156,9 +164,11 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
                 </a>
               </h4>
 
-              <p className="secondary-article-summary">{art.summary}</p>
+              {art.translation_status==='failed' && <p>Translation unavailable; original source text shown.</p>}
+              <p className="secondary-article-summary">{art.summary || art.enriched_context?.[0]}</p>
 
               <div className="article-footer">
+                <small>{art.context_characters ?? 0} context characters</small>
                 <span className="article-date">{art.pub_date}</span>
                 {art.link && art.link !== '#' && (
                   <a
@@ -204,10 +214,10 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
       <details><summary>Listen to individual stories and inspect sources</summary>
         <p role="status">{speechNotice}</p>
         <button onClick={()=>window.speechSynthesis?.cancel()}>Stop article playback</button>
-        {[...main_articles,...mini_articles].map((article,i)=><section key={i}><h4>{article.title}</h4>
+        {orderedStories(newsData).map((article,i)=><section key={i}><h4>{article.title}</h4>
           <button onClick={()=>listen(article.title+'. '+('summary' in article ? article.summary : ''))}>Listen to story</button>
           {article.coverage?.map((report,j)=><p key={j}><a href={report.original_url} target="_blank" rel="noreferrer">{report.publisher} ? {report.title}</a>
-            {' ? '+(report.countries.join(', ') || 'Unknown geography')}</p>)}</section>)}</details>
+            {' ? '+((report.countries || []).join(', ') || 'Unknown geography')}</p>)}</section>)}</details>
       {attribution.map(url=><p key={url}>Additional reporting via <a href={url} target="_blank" rel="noreferrer">World News API</a></p>)}
       {/* Bottom CTA */}
       <div className="news-bottom-cta">

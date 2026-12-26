@@ -22,8 +22,9 @@ export const FeaturedHero: React.FC<FeaturedHeroProps> = ({
 }) => {
   const leadArticle = articles.length > 0 ? articles[0] : null;
   const secondaryArticles = articles.length > 1
-    ? articles.slice(1, 4)
-    : miniArticles.slice(0, 3).map((m) => ({
+    ? articles.slice(1)
+    : miniArticles.map((m) => ({
+        ...m,
         title: m.title,
         summary: '',
         link: m.link,
@@ -72,7 +73,7 @@ export const FeaturedHero: React.FC<FeaturedHeroProps> = ({
           ) : (
             <div className="lead-intro-block">
               <h2 className="lead-headline">
-                Global news.<br />
+                Indian news.<br />
                 <span className="editorial-accent">Audio briefings.</span>
               </h2>
               <p className="lead-summary">
@@ -119,7 +120,7 @@ export const FeaturedHero: React.FC<FeaturedHeroProps> = ({
           <div className="globe-frame">
             <div className="globe-editorial-caption">
               <span className="caption-dot"></span>
-              <span>Global Telemetry & Active Bureau Network</span>
+              <span>India coverage and regional briefings</span>
             </div>
 
             <React.Suspense fallback={null}><Globe3D theme={theme} /></React.Suspense>
