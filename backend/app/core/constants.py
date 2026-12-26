@@ -116,19 +116,7 @@ CUSTOM_CATEGORIES = {
 }
 
 # Supported Country choices
-COUNTRIES = {
-    "Worldwide": "worldwide",
-    "India (in)": "in",
-    "United States (us)": "us",
-    "United Kingdom (gb)": "gb",
-    "Canada (ca)": "ca",
-    "Australia (au)": "au",
-    "Germany (de)": "de",
-    "France (fr)": "fr",
-    "Japan (jp)": "jp",
-    "Singapore (sg)": "sg",
-    "United Arab Emirates (ae)": "ae"
-}
+COUNTRIES = {"India": "IN"}
 
 # Supported Translation & Narration Languages
 AUDIO_LANGUAGES = {
@@ -150,10 +138,7 @@ ACCENTS = {
 
 
 # Optional region vocabulary. Every alias resolves to the entire canonical group.
-REGION_ALIASES = {
-    "kerala": ("kerala","keralam","malayalam","mollywood","kochi",
-               "thiruvananthapuram","trivandrum","kozhikode","thrissur"),
-}
+REGION_ALIASES = {}  # Derived from INDIA_STATES_AND_UTS below.
 # Optional translated seeds can be added per category without changing provider code.
 # No English keyword fallback is used for a non-English discovery request.
 for _name in ("Entertainment & Cinema", "Pop Culture & Celebrity"):
@@ -418,3 +403,54 @@ EVENT_CONCEPTS = {
 }
 
 EVENT_GENERIC_SUBJECTS = set("bill bills law laws science research study government minister police court company companies party space report reporting failure soldier soldiers death weather storm film movie technology sports parliament state city officials legislation lawmakers".split())
+
+
+# Active scope and geography are derived from the single India registry.
+from backend.app.core.india import (INDIA_STATES_AND_UTS, INDIA_FILM_ALIASES, INDIA_AMBIGUOUS_ALIASES, DATE_WINDOWS, DATE_WINDOW_DAYS)
+REGION_ALIASES = {entry["label"].casefold():tuple(entry["aliases"]) for entry in INDIA_STATES_AND_UTS if entry["code"]}
+COUNTRY_GEOGRAPHY["in"] = "|".join(dict.fromkeys(["India", "Indian", "Bharat", "Indian Parliament", "Lok Sabha", "Rajya Sabha", *[alias for entry in INDIA_STATES_AND_UTS if entry["code"] for alias in entry["aliases"]]]))
+
+# Foreign-only subject hints are rejection data, never active editions.
+FOREIGN_EXTRA_PLACES = {"il":("Jerusalem",),"ps":("Gaza",),"de":("Munich","Muenchen","Hamburg"),"gb":("Manchester","Liverpool","Edinburgh","Scotland","Wales"),"ca":("Montreal","Vancouver"),"au":("Melbourne","Brisbane","Perth"),"pk":("Karachi","Lahore","Rawalpindi","Peshawar")}
+for _code,_places in FOREIGN_EXTRA_PLACES.items():
+    COUNTRY_GEOGRAPHY[_code] = "|".join(dict.fromkeys([*COUNTRY_GEOGRAPHY.get(_code,"").split("|"),*_places]))
+
+for _config in CUSTOM_CATEGORIES.values():
+    if _config.get("entertainment_guard"):
+        _config["match_keywords"] = list(dict.fromkeys([*_config["match_keywords"],*[alias for group in INDIA_FILM_ALIASES.values() for alias in group]]))
+
+# Native-script country evidence for configured Indian-language filtering.
+COUNTRY_NATIVE_ALIASES = {"in":["\u092d\u093e\u0930\u0924","\u092d\u093e\u0930\u0924\u0940\u092f","\u0907\u0902\u0921\u093f\u092f\u093e","\u0d07\u0d28\u0d4d\u0d24\u0d4d\u0d2f","\u0d07\u0d28\u0d4d\u0d24\u0d4d\u0d2f\u0d7b","\u0d2d\u0d3e\u0d30\u0d24\u0d02","\u0b87\u0ba8\u0bcd\u0ba4\u0bbf\u0baf\u0bbe","\u0b87\u0ba8\u0bcd\u0ba4\u0bbf\u0baf","\u0cad\u0cbe\u0cb0\u0ca4","\u0cad\u0cbe\u0cb0\u0ca4\u0cc0\u0caf","\u0c87\u0c82\u0ca1\u0cbf\u0caf\u0cbe"],"us":["\u0905\u092e\u0947\u0930\u093f\u0915\u093e","\u0905\u092e\u0930\u0940\u0915\u093e","\u0938\u0902\u092f\u0941\u0915\u094d\u0924 \u0930\u093e\u091c\u094d\u092f \u0905\u092e\u0947\u0930\u093f\u0915\u093e","\u0935\u093e\u0936\u093f\u0902\u0917\u091f\u0928","\u0d05\u0d2e\u0d47\u0d30\u0d3f\u0d15\u0d4d\u0d15","\u0d05\u0d2e\u0d47\u0d30\u0d3f\u0d15\u0d4d\u0d15\u0d7b","\u0d35\u0d3e\u0d37\u0d3f\u0d19\u0d4d\u0d1f\u0d7a","\u0b85\u0bae\u0bc6\u0bb0\u0bbf\u0b95\u0bcd\u0b95\u0bbe","\u0b85\u0bae\u0bc6\u0bb0\u0bbf\u0b95\u0bcd\u0b95","\u0bb5\u0bbe\u0bb7\u0bbf\u0b99\u0bcd\u0b9f\u0ba9\u0bcd","\u0c85\u0cae\u0cc6\u0cb0\u0cbf\u0c95","\u0c85\u0cae\u0cc6\u0cb0\u0cbf\u0c95\u0cbe","\u0c85\u0cae\u0cc6\u0cb0\u0cbf\u0c95\u0ca8\u0ccd","\u0cb5\u0cbe\u0cb7\u0cbf\u0c82\u0c97\u0ccd\u0c9f\u0ca8\u0ccd"],"ca":["\u0915\u0928\u093e\u0921\u093e","\u0915\u0928\u093e\u0921\u093e\u0908","\u091f\u094b\u0930\u0902\u091f\u094b","\u0d15\u0d3e\u0d28\u0d21","\u0d15\u0d28\u0d47\u0d21\u0d3f\u0d2f\u0d7b","\u0d1f\u0d4a\u0d31\u0d28\u0d4d\u0d31\u0d4b","\u0b95\u0ba9\u0b9f\u0bbe","\u0b95\u0ba9\u0b9f\u0bbf\u0baf","\u0b9f\u0bca\u0bb0\u0bbe\u0ba3\u0bcd\u0b9f\u0bcb","\u0c95\u0cc6\u0ca8\u0ca1\u0cbe","\u0c95\u0cc6\u0ca8\u0ca1\u0cbf\u0caf\u0ca8\u0ccd","\u0c9f\u0cca\u0cb0\u0cca\u0c82\u0c9f\u0cca"],"gb":["\u092c\u094d\u0930\u093f\u091f\u0947\u0928","\u092c\u094d\u0930\u093f\u091f\u093f\u0936","\u0932\u0902\u0926\u0928","\u0907\u0902\u0917\u094d\u0932\u0948\u0902\u0921","\u0d2c\u0d4d\u0d30\u0d3f\u0d1f\u0d4d\u0d1f\u0d7b","\u0d2c\u0d4d\u0d30\u0d3f\u0d1f\u0d4d\u0d1f\u0d40\u0d37\u0d4d","\u0d32\u0d23\u0d4d\u0d1f\u0d7b","\u0d07\u0d02\u0d17\u0d4d\u0d32\u0d23\u0d4d\u0d1f\u0d4d","\u0baa\u0bbf\u0bb0\u0bbf\u0b9f\u0bcd\u0b9f\u0ba9\u0bcd","\u0baa\u0bbf\u0bb0\u0bbf\u0b9f\u0bcd\u0b9f\u0bbf\u0bb7\u0bcd","\u0bb2\u0ba3\u0bcd\u0b9f\u0ba9\u0bcd","\u0b87\u0b99\u0bcd\u0b95\u0bbf\u0bb2\u0bbe\u0ba8\u0bcd\u0ba4\u0bc1","\u0cac\u0ccd\u0cb0\u0cbf\u0c9f\u0ca8\u0ccd","\u0cac\u0ccd\u0cb0\u0cbf\u0c9f\u0cbf\u0cb7\u0ccd","\u0cb2\u0c82\u0ca1\u0ca8\u0ccd","\u0c87\u0c82\u0c97\u0ccd\u0cb2\u0cc6\u0c82\u0ca1\u0ccd"],"cn":["\u091a\u0940\u0928","\u091a\u0940\u0928\u0940","\u092c\u0940\u091c\u093f\u0902\u0917","\u0d1a\u0d48\u0d28","\u0d1a\u0d48\u0d28\u0d40\u0d38\u0d4d","\u0d2c\u0d40\u0d1c\u0d3f\u0d02\u0d17\u0d4d","\u0b9a\u0bc0\u0ba9\u0bbe","\u0b9a\u0bc0\u0ba9","\u0baa\u0bc6\u0baf\u0bcd\u0b9c\u0bbf\u0b99\u0bcd","\u0c9a\u0cc0\u0ca8\u0cbe","\u0c9a\u0cc0\u0ca8\u0cc0","\u0cac\u0cc0\u0c9c\u0cbf\u0c82\u0c97\u0ccd"],"pk":["\u092a\u093e\u0915\u093f\u0938\u094d\u0924\u093e\u0928","\u092a\u093e\u0915\u093f\u0938\u094d\u0924\u093e\u0928\u0940","\u0915\u0930\u093e\u091a\u0940","\u0932\u093e\u0939\u094c\u0930","\u0d2a\u0d3e\u0d15\u0d3f\u0d38\u0d4d\u0d25\u0d3e\u0d7b","\u0d2a\u0d3e\u0d15\u0d3f\u0d38\u0d4d\u0d24\u0d3e\u0d7b","\u0d2a\u0d3e\u0d15\u0d3f\u0d38\u0d4d\u0d24\u0d3e\u0d28\u0d3f","\u0d15\u0d31\u0d3e\u0d1a\u0d4d\u0d1a\u0d3f","\u0d32\u0d3e\u0d39\u0d4b\u0d7c","\u0baa\u0bbe\u0b95\u0bbf\u0bb8\u0bcd\u0ba4\u0bbe\u0ba9\u0bcd","\u0baa\u0bbe\u0b95\u0bbf\u0bb8\u0bcd\u0ba4\u0bbe\u0ba9\u0bbf\u0baf","\u0b95\u0bb0\u0bbe\u0b9a\u0bcd\u0b9a\u0bbf","\u0bb2\u0bbe\u0b95\u0bc2\u0bb0\u0bcd","\u0caa\u0cbe\u0c95\u0cbf\u0cb8\u0ccd\u0ca4\u0cbe\u0ca8","\u0caa\u0cbe\u0c95\u0cbf\u0cb8\u0ccd\u0ca4\u0cbe\u0ca8\u0cbf","\u0c95\u0cb0\u0cbe\u0c9a\u0cbf","\u0cb2\u0cbe\u0cb9\u0ccb\u0cb0\u0ccd"],"il":["\u0907\u091c\u0930\u093e\u092f\u0932","\u0907\u091c\u093c\u0930\u093e\u0907\u0932","\u092f\u0930\u0942\u0936\u0932\u092e","\u092f\u0930\u0941\u0936\u0932\u092e","\u0d07\u0d38\u0d4d\u0d30\u0d3e\u0d2f\u0d47\u0d7d","\u0d1c\u0d31\u0d41\u0d38\u0d32\u0d47\u0d02","\u0b87\u0bb8\u0bcd\u0bb0\u0bc7\u0bb2\u0bcd","\u0b9c\u0bc6\u0bb0\u0bc1\u0b9a\u0bb2\u0bc7\u0bae\u0bcd","\u0c87\u0cb8\u0ccd\u0cb0\u0cc7\u0cb2\u0ccd","\u0c9c\u0cc6\u0cb0\u0cc1\u0cb8\u0cb2\u0cc7\u0cae\u0ccd"],"fr":["\u092b\u094d\u0930\u093e\u0902\u0938","\u092b\u094d\u0930\u093e\u0902\u0938\u0940\u0938\u0940","\u092a\u0947\u0930\u093f\u0938","\u0d2b\u0d4d\u0d30\u0d3e\u0d7b\u0d38\u0d4d","\u0d2b\u0d4d\u0d30\u0d1e\u0d4d\u0d1a\u0d4d","\u0d2a\u0d3e\u0d30\u0d3f\u0d38\u0d4d","\u0baa\u0bbf\u0bb0\u0bbe\u0ba9\u0bcd\u0bb8\u0bcd","\u0baa\u0bbf\u0bb0\u0bc6\u0b9e\u0bcd\u0b9a\u0bc1","\u0baa\u0bbe\u0bb0\u0bbf\u0bb8\u0bcd","\u0cab\u0ccd\u0cb0\u0cbe\u0ca8\u0ccd\u0cb8\u0ccd","\u0cab\u0ccd\u0cb0\u0cc6\u0c82\u0c9a\u0ccd","\u0caa\u0ccd\u0caf\u0cbe\u0cb0\u0cbf\u0cb8\u0ccd"],"de":["\u091c\u0930\u094d\u092e\u0928\u0940","\u091c\u0930\u094d\u092e\u0928","\u092c\u0930\u094d\u0932\u093f\u0928","\u092e\u094d\u092f\u0942\u0928\u093f\u0916","\u0d1c\u0d7c\u0d2e\u0d4d\u0d2e\u0d28\u0d3f","\u0d1c\u0d7c\u0d2e\u0d28\u0d3f","\u0d1c\u0d7c\u0d2e\u0d4d\u0d2e\u0d7b","\u0d2c\u0d46\u0d7c\u0d32\u0d3f\u0d7b","\u0d2e\u0d4d\u0d2f\u0d42\u0d23\u0d3f\u0d15\u0d4d","\u0b9c\u0bc6\u0bb0\u0bcd\u0bae\u0ba9\u0bbf","\u0b9c\u0bc6\u0bb0\u0bcd\u0bae\u0ba9\u0bcd","\u0baa\u0bc6\u0bb0\u0bcd\u0bb2\u0bbf\u0ba9\u0bcd","\u0bae\u0bbf\u0baf\u0bc2\u0ba9\u0bbf\u0b95\u0bcd","\u0c9c\u0cb0\u0ccd\u0cae\u0ca8\u0cbf","\u0c9c\u0cb0\u0ccd\u0cae\u0ca8\u0ccd","\u0cac\u0cb0\u0ccd\u0cb2\u0cbf\u0ca8\u0ccd","\u0cae\u0ccd\u0caf\u0cc2\u0ca8\u0cbf\u0c95\u0ccd"],"au":["\u0911\u0938\u094d\u091f\u094d\u0930\u0947\u0932\u093f\u092f\u093e","\u0911\u0938\u094d\u091f\u094d\u0930\u0947\u0932\u093f\u092f\u093e\u0908","\u0938\u093f\u0921\u0928\u0940","\u0d13\u0d38\u0d4d\u0d1f\u0d4d\u0d30\u0d47\u0d32\u0d3f\u0d2f","\u0d13\u0d38\u0d4d\u0d1f\u0d4d\u0d30\u0d47\u0d32\u0d3f\u0d2f\u0d7b","\u0d38\u0d3f\u0d21\u0d4d\u0d28\u0d3f","\u0b86\u0bb8\u0bcd\u0ba4\u0bbf\u0bb0\u0bc7\u0bb2\u0bbf\u0baf\u0bbe","\u0b86\u0bb8\u0bcd\u0ba4\u0bbf\u0bb0\u0bc7\u0bb2\u0bbf\u0baf","\u0b9a\u0bbf\u0b9f\u0bcd\u0ba9\u0bbf","\u0c86\u0cb8\u0ccd\u0c9f\u0ccd\u0cb0\u0cc7\u0cb2\u0cbf\u0caf\u0cbe","\u0c86\u0cb8\u0ccd\u0c9f\u0ccd\u0cb0\u0cc7\u0cb2\u0cbf\u0caf\u0ca8\u0ccd","\u0cb8\u0cbf\u0ca1\u0ccd\u0ca8\u0cbf"],"jp":["\u091c\u093e\u092a\u093e\u0928","\u091c\u093e\u092a\u093e\u0928\u0940","\u091f\u094b\u0915\u094d\u092f\u094b","\u0d1c\u0d2a\u0d4d\u0d2a\u0d3e\u0d7b","\u0d1c\u0d3e\u0d2a\u0d4d\u0d2a\u0d28\u0d40\u0d38\u0d4d","\u0d1f\u0d4b\u0d15\u0d4d\u0d15\u0d3f\u0d2f\u0d4b","\u0b9c\u0baa\u0bcd\u0baa\u0bbe\u0ba9\u0bcd","\u0b9c\u0baa\u0bcd\u0baa\u0bbe\u0ba9\u0bbf\u0baf","\u0b9f\u0bcb\u0b95\u0bcd\u0b95\u0bbf\u0baf\u0bcb","\u0c9c\u0caa\u0cbe\u0ca8\u0ccd","\u0c9c\u0caa\u0cbe\u0ca8\u0cbf","\u0c9f\u0ccb\u0c95\u0cbf\u0caf\u0ccb"],"bd":["\u092c\u093e\u0902\u0917\u094d\u0932\u093e\u0926\u0947\u0936","\u092c\u093e\u0902\u0917\u094d\u0932\u093e\u0926\u0947\u0936\u0940","\u0922\u093e\u0915\u093e","\u0d2c\u0d02\u0d17\u0d4d\u0d32\u0d3e\u0d26\u0d47\u0d36\u0d4d","\u0d2c\u0d02\u0d17\u0d4d\u0d32\u0d3e\u0d26\u0d47\u0d36\u0d3f","\u0d27\u0d3e\u0d15\u0d4d\u0d15","\u0bb5\u0b99\u0bcd\u0b95\u0ba4\u0bc7\u0b9a\u0bae\u0bcd","\u0baa\u0b99\u0bcd\u0b95\u0bb3\u0bbe\u0ba4\u0bc7\u0bb7\u0bcd","\u0b9f\u0bbe\u0b95\u0bcd\u0b95\u0bbe","\u0cac\u0cbe\u0c82\u0c97\u0ccd\u0cb2\u0cbe\u0ca6\u0cc7\u0cb6","\u0cac\u0cbe\u0c82\u0c97\u0ccd\u0cb2\u0cbe\u0ca6\u0cc7\u0cb6\u0cbf","\u0ca2\u0cbe\u0c95\u0cbe"],"lk":["\u0936\u094d\u0930\u0940\u0932\u0902\u0915\u093e","\u0936\u094d\u0930\u0940\u0932\u0902\u0915\u093e\u0908","\u0915\u094b\u0932\u0902\u092c\u094b","\u0d36\u0d4d\u0d30\u0d40\u0d32\u0d19\u0d4d\u0d15","\u0d36\u0d4d\u0d30\u0d40\u0d32\u0d19\u0d4d\u0d15\u0d7b","\u0d15\u0d4a\u0d33\u0d02\u0d2c\u0d4b","\u0b87\u0bb2\u0b99\u0bcd\u0b95\u0bc8","\u0b95\u0bca\u0bb4\u0bc1\u0bae\u0bcd\u0baa\u0bc1","\u0cb6\u0ccd\u0cb0\u0cc0\u0cb2\u0c82\u0c95\u0cbe","\u0cb6\u0ccd\u0cb0\u0cc0\u0cb2\u0c82\u0c95\u0ca8\u0ccd","\u0c95\u0cca\u0cb2\u0c82\u0cac\u0cca"]}
+for _code,_aliases in COUNTRY_NATIVE_ALIASES.items():
+    COUNTRY_GEOGRAPHY[_code] = "|".join(dict.fromkeys([*COUNTRY_GEOGRAPHY.get(_code,"").split("|"),*_aliases]))
+
+# Active scope is India. Indian science, markets and sports terms are local
+# configuration, not special cases in provider/filter code or foreign selectors.
+INDIA_CATEGORY_QUERY_SEEDS = {
+    "Science & Space Exploration":["science","research","scientist","space","spacecraft","ISRO","astronomy","discovery"],
+    "Finance & Markets":["stock","finance","Nifty","Sensex","shares","inflation","central bank","interest rate"],
+    "Sports & Athletics":["cricket","football","sports","tournament","league","athlete","team","championship"],
+}
+INDIA_CATEGORY_MATCH_TERMS = {
+    "Science & Space Exploration":["ISRO","Chandrayaan","Gaganyaan","NISAR","Aditya-L1"],
+    "Finance & Markets":["Nifty","Sensex","NSE","BSE","SEBI","RBI","Dalal Street"],
+    "Sports & Athletics":["cricket","kabaddi","badminton","chess","wrestling","IPL","WPL","ISL","Ranji"],
+}
+for _name,_seeds in INDIA_CATEGORY_QUERY_SEEDS.items():
+    CUSTOM_CATEGORIES[_name]["query_seeds"]=_seeds
+    CUSTOM_CATEGORIES[_name]["match_keywords"]=list(dict.fromkeys([
+        *CUSTOM_CATEGORIES[_name]["match_keywords"],*INDIA_CATEGORY_MATCH_TERMS[_name]]))
+CUSTOM_CATEGORIES["Science & Space Exploration"]["india_entity_terms"]=["ISRO","Chandrayaan","Gaganyaan","NISAR"]
+CUSTOM_CATEGORIES["Finance & Markets"]["india_entity_terms"]=["Nifty","Sensex","SEBI"]
+CUSTOM_CATEGORIES["Science & Space Exploration"]["foreign_entity_terms"]={"us":["NASA"],"cn":["CNSA"]}
+
+# Unambiguous national space/defence organizations remain subject-country
+# evidence even when General/top-news backfill is validating the same report.
+COUNTRY_GEOGRAPHY["in"] += "|ISRO|DRDO|Chandrayaan|Gaganyaan"
+COUNTRY_GEOGRAPHY["us"] += "|NASA"
+COUNTRY_GEOGRAPHY["cn"] += "|CNSA"
+
+# Sandalwood is also a material. The word alone is not proof of cinema.
+for _config in CUSTOM_CATEGORIES.values():
+    if _config.get("entertainment_guard"):
+        _config["ambiguous_keywords"]=list(dict.fromkeys([*_config.get("ambiguous_keywords",[]),"sandalwood"]))
