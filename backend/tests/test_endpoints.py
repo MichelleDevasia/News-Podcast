@@ -1,3 +1,4 @@
+from datetime import datetime,timezone
 """
 Deterministic Unit & Integration Tests for FastAPI Endpoints.
 Uses FastAPI TestClient with mocked external calls to verify:
@@ -17,6 +18,11 @@ from backend.app.main import app
 
 class TestEndpoints(unittest.TestCase):
     """Test suite for FastAPI endpoints."""
+
+    def setUp(self):
+        from backend.app.services.providers import _cache, _blocked
+        _cache.clear()
+        _blocked.clear()
 
     @classmethod
     def setUpClass(cls):
@@ -57,43 +63,25 @@ class TestEndpoints(unittest.TestCase):
         self.assertIn("kn", lang_codes)
 
     # --- News Endpoint Tests ---
-    @patch("backend.app.main.get_newsdata_api_key", return_value="test_key")
-    @patch("backend.app.main.fetch_newsdata")
-    def test_news_endpoint_success(self, mock_fetch_newsdata, mock_api_key):
-        # Title and description include category keywords ("tech", "software") to satisfy strict_category
-        mock_fetch_newsdata.return_value = {
-            "status": "success",
-            "results": [
-                {
-                    "title": "Quantum computing tech milestone reached",
-                    "description": "Researchers achieve breakthrough in new tech software for quantum hardware.",
-                    "link": "https://example.com/quantum",
-                    "country": ["in"],
-                    "source_id": "BBC",
-                    "pubDate": "2026-06-20 10:00:00"
-                }
-            ]
-        }
-
-        payload = {
-            "country": "in",
-            "category": "Technology & Software",
-            "query": "quantum",
-            "max_articles": 5,
-            "language": "en",
-            "strict_country": True,
-            "strict_category": True,
-            "auto_translate": False
-        }
-
-        response = self.client.post("/api/news", json=payload)
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["status"], "success")
-        self.assertEqual(data["source"], "newsdata")
-        self.assertEqual(data["total_main"], 1)
-        self.assertEqual(data["main_articles"][0]["title"], "Quantum computing tech milestone reached")
-        self.assertIn("sentiment_summary", data)
+    @patch("backend.app.news_pipeline.compat.run_pipeline")
+    def test_news_endpoint_success(self, pipeline):
+        from backend.app.news_pipeline.models import BriefingRequest
+        from backend.app.news_pipeline.providers.base import normalize
+        from backend.app.news_pipeline.cluster_rank import cluster_rank
+        request=BriefingRequest(country="in")
+        article=normalize(dict(title="India software milestone",description="Indian researchers developed new software in India.",
+            url="https://example.com/quantum",published_at=datetime.now(timezone.utc).isoformat()),"currents")
+        article.raw_metadata["verified_countries"]=["in"]
+        clusters=cluster_rank([article],request)
+        clusters[0].enriched_context=["Indian researchers developed new software in India."]
+        pipeline.return_value=(clusters,{"providers":{"currents":"ok"},"candidates":{"currents":1},"excluded":{}})
+        response=self.client.post("/api/news",json={"country":"in","category":"Technology & Software","auto_translate":False})
+        self.assertEqual(response.status_code,200,response.text)
+        data=response.json()
+        self.assertEqual(data["source"],"currents")
+        self.assertEqual(data["total_main"],1)
+        self.assertEqual(data["main_articles"][0]["enriched_context"],clusters[0].enriched_context)
+        self.assertIn("sentiment_summary",data)
 
     def test_news_endpoint_invalid_category(self):
         payload = {
@@ -128,39 +116,17 @@ class TestEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("Unsupported language code", response.json()["detail"])
 
-    @patch("backend.app.main.get_newsdata_api_key", return_value="test_key")
-    @patch("backend.app.main.fetch_newsdata")
-    @patch("backend.app.services.news_service.fetch_google_news")
-    def test_news_endpoint_upstream_failure_fallback_to_rss(self, mock_fetch_rss, mock_fetch_newsdata, mock_api_key):
-        # Simulate NewsData.io throwing a runtime error
-        mock_fetch_newsdata.side_effect = RuntimeError("NewsData.io rate limit exceeded")
+    @patch("backend.app.news_pipeline.compat.fetch_for_ui")
+    def test_news_endpoint_upstream_failure(self,pipeline):
+        pipeline.return_value=([],{"providers":{"currents":"quota_limited"},"article_providers":[],"excluded":{}})
+        response=self.client.post("/api/news",json={"auto_translate":False})
+        self.assertEqual(response.status_code,503)
+        self.assertEqual(response.json()["detail"]["providers"]["currents"],"quota_limited")
 
-        # Mock RSS fallback returning an article
-        mock_fetch_rss.return_value = [
-            {
-                "title": "Fallback News Story via Google RSS",
-                "description": "Fallback article description here.",
-                "link": "https://news.google.com/rss/test",
-                "country": ["in"],
-                "source_id": "Google News",
-                "pubDate": "2026-06-20 12:00:00"
-            }
-        ]
-
-        payload = {
-            "country": "in",
-            "category": "General",
-            "query": "",
-            "max_articles": 5,
-            "language": "en"
-        }
-
-        response = self.client.post("/api/news", json=payload)
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["status"], "success")
-        self.assertEqual(data["source"], "google_news_rss")
-        self.assertEqual(data["total_main"], 1)
+    @patch("backend.app.news_pipeline.compat.fetch_for_ui")
+    def test_empty_verified_results(self,pipeline):
+        pipeline.return_value=([],{"providers":{"currents":"ok"},"article_providers":[],"excluded":{}})
+        self.assertEqual(self.client.post("/api/news",json={}).status_code,404)
 
     # --- Podcast Endpoint Tests ---
     @patch("backend.app.main.generate_dual_host_audio")
