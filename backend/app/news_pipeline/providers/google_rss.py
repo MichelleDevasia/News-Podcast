@@ -21,8 +21,7 @@ class GoogleRSS(NewsProvider):
         return False
 
     def discover(self,r):
-        from backend.app.core.constants import GOOGLE_WORLDWIDE_EDITION
-        country = GOOGLE_WORLDWIDE_EDITION if r.country=="worldwide" else r.country
+        country = "IN"
         query = (discovery_query(r)+" "+f"when:{r.lookback_days}d").strip()
         text=self.request("GET","https://news.google.com/rss/search",response_format="text",
             params={"q":query,"hl":r.language,"gl":country.upper(),"ceid":country.upper()+":"+r.language})

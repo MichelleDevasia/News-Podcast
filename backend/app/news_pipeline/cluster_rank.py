@@ -9,7 +9,7 @@ import re
 from backend.app.news_pipeline.models import StoryCluster
 from backend.app.services.nlp_service import is_similar_to_existing
 from backend.app.services.news_service import matches
-from backend.app.news_pipeline.relevance import category_evidence
+from backend.app.news_pipeline.relevance import category_evidence, request_regions, region_match
 
 TITLE_WORDS = {"box","office","collection","collections","day","advance","booking","bookings","report",
                "trailer","teaser","review","released","release","film","movie","the","a","an",
@@ -277,7 +277,8 @@ def cluster_rank(articles, request):
         provider_names=sorted({p for a in group for p in article_providers(a)})
         providers = len(provider_names)
         text = " ".join(a.title+" "+a.snippet for a in group).casefold()
-        keyword_boost = sum(term.casefold() in text for term in request.region_keywords) / max(1, len(request.region_keywords))
+        regions=request_regions(request)
+        keyword_boost=float(bool(regions) and region_match(regions,text,request))
         recency = max(0, 1-(now-latest).total_seconds()/(request.lookback_days*86400))
         score = 2.5*log1p(len(domains))+1.5*providers+2*recency+1.5*keyword_boost+int(
             any(a.raw_metadata.get("is_top_news") for a in group))

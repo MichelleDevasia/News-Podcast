@@ -27,18 +27,20 @@ class WorldNews(NewsProvider, Enricher):
         from backend.app.news_pipeline.relevance import request_regions,region_terms,provenance
         from backend.app.core.constants import WORLD_NEWS_CATEGORY_MAP, CUSTOM_CATEGORIES
         regions=request_regions(r)
-        terms=list(dict.fromkeys(term for region in regions for term in region_terms(region)))
-        query=r.query.strip()
+        terms=list(dict.fromkeys(term for region in regions for term in region_terms(region,r)))
+        from backend.app.core.india import focus_query
+        query=focus_query(r)
         if terms:
-            regional="("+" OR ".join(terms[:3])+")"
-            combined=regional+(" ("+r.query+")" if r.query else "")
-            query=combined if len(combined)<=100 else r.query[:100]
+            regional="("+terms[0]+")"
+            available=max(0,100-len(regional)-3)
+            focus=focus_query(r)[:available].strip()
+            query=regional+(" ("+focus+")" if focus else "")
         params={"language":r.language,"number":20,
                 "earliest-publish-date":start_date(r).replace("T"," ").replace("Z","")}
         if query:
             params["text"]=query[:100]
         if r.country!="worldwide":
-            params["source-country"]=r.country
+            params["source-country"]=r.country.lower()
         mapped=sorted({WORLD_NEWS_CATEGORY_MAP[t] for t in r.topics() if WORLD_NEWS_CATEGORY_MAP[t]})
         if mapped and not any(CUSTOM_CATEGORIES[t].get("match_all") for t in r.topics()):
             params["categories"]=",".join(mapped)
@@ -48,11 +50,12 @@ class WorldNews(NewsProvider, Enricher):
                 topic_scoped=bool(r.query or params.get("categories"))) for row in data.get("news",[])]
 
     def discover(self,r):
-        if r.region_keywords or r.query:
+        from backend.app.core.constants import CUSTOM_CATEGORIES
+        if r.state or r.region_keywords or r.query or r.city_keyword or not any(CUSTOM_CATEGORIES[t].get("match_all") for t in r.topics()):
             return self.search(r)
         params={"language":r.language,"max-news-per-cluster":2}
         if r.country!="worldwide":
-            params["source-country"]=r.country
+            params["source-country"]=r.country.lower()
         data=self.request("GET","https://api.worldnewsapi.com/top-news",
                           params=params,headers={"x-api-key":self.key})
         rows=[]

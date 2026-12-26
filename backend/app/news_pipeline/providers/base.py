@@ -66,9 +66,13 @@ def normalize(row, provider):
     title,suffix=strip_publisher_suffix(title,publisher,domain,allow_unknown=provider=="google_rss" and publisher==domain)
     if suffix and (provider=="google_rss" or not any(row.get(k) for k in ("source_name","source_id","source"))):
         publisher=suffix
+    from backend.app.services.geography import strip_attribution
+    snippet=strip_attribution(clean(snippet),clean(publisher))
+    if snippet.casefold().startswith(title.casefold()):
+        snippet=snippet[len(title):].strip(" -|")
     story = row.get("story") or {}
     cluster = row.get("external_cluster_id") or (story.get("id") if isinstance(story, dict) else None)
-    metadata = {key: row[key] for key in ("country", "language", "feed_region", "is_top_news", "score", "date_basis", "queried_regions", "queried_category", "scope_country", "queried_topics", "queried_query", "queried_language", "topic_scope") if key in row}
+    metadata = {key: row[key] for key in ("country", "language", "feed_region", "is_top_news", "score", "date_basis", "queried_regions", "queried_category", "scope_country", "queried_topics", "queried_query", "queried_language", "queried_city_keyword", "topic_scope") if key in row}
     metadata["original_url"] = row.get("url") or row.get("link")
     return CanonicalArticle(title=title, url=url, source_name=clean(publisher), source_domain=domain,
         published_at=date, snippet=clean(snippet), full_text=clean(row.get("full_text") or row.get("text") or (" ".join(highlights) if provider=="exa" and isinstance(highlights,list) else "")),

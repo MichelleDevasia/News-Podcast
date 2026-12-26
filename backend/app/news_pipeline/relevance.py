@@ -2,49 +2,59 @@
 import re
 from backend.app.core.constants import CUSTOM_CATEGORIES, REGION_ALIASES, CATEGORY_EVIDENCE_CHARS
 from backend.app.services.news_service import matches, AMBIGUOUS
+from backend.app.core.india import optional_state, scope_regions, state_aliases, focus_query
 
-def region_terms(keyword):
-    return next((group for group in REGION_ALIASES.values()
-                 if keyword.casefold() in {alias.casefold() for alias in group}), (keyword,))
+def region_terms(keyword,request=None):
+    state=optional_state(keyword)
+    if state and state["code"]:
+        return state_aliases(state,request.topics() if request else (),
+            request.language if request else "en",CUSTOM_CATEGORIES)
+    return (keyword,)
 
 def query_regions(query):
     return [canonical for canonical,aliases in REGION_ALIASES.items()
             if any(matches(alias,query) for alias in aliases)]
 
 def request_regions(request):
-    return request.region_keywords or query_regions(request.query)
+    return scope_regions(request)
 
-def region_match(keywords,text):
-    return all(any(matches(alias,text) for alias in region_terms(keyword)) for keyword in keywords)
+def region_match(keywords,text,request=None):
+    return all(any(matches(alias,text) for alias in region_terms(keyword,request)) for keyword in keywords)
 
-def region_query(keywords,limit=6):
-    return " AND ".join("("+" OR ".join('"'+alias.replace('"','')+'"' for alias in region_terms(keyword)[:limit])+")" for keyword in keywords)
+def region_query(keywords,limit=6,request=None):
+    return " AND ".join("("+" OR ".join('"'+alias.replace('"','')+'"' for alias in region_terms(keyword,request)[:limit])+")" for keyword in keywords)
 
 def category_terms(request):
-    terms=[]
+    groups=[]
     for topic in request.topics():
-        if CUSTOM_CATEGORIES[topic].get("match_all"):
-            continue
         config=CUSTOM_CATEGORIES[topic]
-        seeds=config["query_seeds"] if request.language=="en" else config.get("translated_query_seeds",{}).get(request.language,[])
-        terms.extend(seeds)
-    return list(dict.fromkeys(terms))
+        if config.get("match_all"):
+            continue
+        groups.append(config["query_seeds"] if request.language=="en" else
+                      config.get("translated_query_seeds",{}).get(request.language,[]))
+    # A compact multi-category query must not spend all eight slots on its first genre.
+    result=[]
+    for index in range(max(map(len,groups),default=0)):
+        result.extend(group[index] for group in groups if index<len(group))
+    return list(dict.fromkeys(result))
+
 
 def category_query(request,limit=8):
     terms=category_terms(request)[:limit]
     return "("+" OR ".join('"'+term.replace('"','')+'"' for term in terms)+")" if terms else ""
 
 def discovery_query(request):
-    parts=[region_query(request_regions(request)),category_query(request)]
+    parts=[region_query(request_regions(request),request=request),category_query(request)]
     alias_only=any(request.query.casefold() in {alias.casefold() for alias in group}
                    for group in REGION_ALIASES.values())
-    if request.query and not alias_only:
-        parts.append("("+request.query.replace('"','')+")")
+    query=focus_query(request)
+    if query:
+        parts.append("("+query.replace('"','')+")")
     return " AND ".join(part for part in parts if part)
 
 def natural_query(request):
     terms=category_terms(request)[:6]
-    return " ".join([*request_regions(request),*terms,request.query]).strip()
+    return " ".join([*request_regions(request),*terms,focus_query(request)]).strip()
 
 def provenance(row,request,country_scoped,topic_scoped=None):
     if topic_scoped is None:
@@ -52,10 +62,10 @@ def provenance(row,request,country_scoped,topic_scoped=None):
     return dict(row,topic_scope=topic_scoped,scope_country=request.country if country_scoped else "",
                 queried_regions=request_regions(request),queried_topics=request.topics(),
                 queried_category=request.category,queried_query=request.query,
-                queried_language=request.language)
+                queried_language=request.language,queried_city_keyword=getattr(request,"city_keyword",""))
 
 def scoped_country(metadata,country):
-    return country!="worldwide" and metadata.get("scope_country")==country
+    return country.upper()=="IN" and str(metadata.get("scope_country","")).upper()=="IN"
 
 def targeted_request(article,request):
     data=article.raw_metadata
@@ -63,7 +73,8 @@ def targeted_request(article,request):
     return (data.get("topic_scope",True) and scoped_country(data,request.country) and set(topics)==set(request.topics())
             and data.get("queried_regions")==request_regions(request)
             and data.get("queried_query","")==request.query
-            and data.get("queried_language",request.language)==request.language)
+            and data.get("queried_language",request.language)==request.language
+            and data.get("queried_city_keyword","")==getattr(request,"city_keyword",""))
 
 def category_evidence(headline, snippet="", full_text=""):
     """Category proof is restricted to the headline and leading source context."""
@@ -117,3 +128,13 @@ def is_entertainment(request):
 def entertainment_match(text,headline=None,domain=""):
     from backend.app.news_pipeline.models import BriefingRequest
     return category_matches(BriefingRequest(category="entertainment"),text,headline or text,domain)
+
+
+def state_conflict(request,text):
+    selected=optional_state(request.state) if request.state else None
+    if not selected or not selected["code"]:
+        return False
+    from backend.app.core.india import INDIA_STATES_AND_UTS
+    found={state["code"] for state in INDIA_STATES_AND_UTS if state["code"]
+           and any(matches(alias,text) for alias in state_aliases(state))}
+    return bool(found) and selected["code"] not in found

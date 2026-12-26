@@ -3,19 +3,19 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 import logging
+from functools import lru_cache
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional
 import requests
-from backend.app.core.constants import CUSTOM_CATEGORIES, TRUSTED_SOURCE_SUBSTRINGS, SYNDICATION_PATH_SEGMENTS, COUNTRY_GEOGRAPHY, GOOGLE_WORLDWIDE_EDITION, COUNTRY_SCOPED_PROVIDERS
+from backend.app.core.constants import CUSTOM_CATEGORIES, TRUSTED_SOURCE_SUBSTRINGS, SYNDICATION_PATH_SEGMENTS, COUNTRY_GEOGRAPHY, COUNTRY_SCOPED_PROVIDERS, DATE_WINDOW_DAYS, INDIA_AMBIGUOUS_ALIASES
 from backend.app.services.geography import strip_attribution
 from backend.app.services.nlp_service import is_similar_to_existing
 
 UTC = timezone.utc
 LOG = logging.getLogger(__name__)
-EDITIONS = dict( us="en", gb="en", ca="en", au="en", de="de", fr="fr", jp="ja", sg="en", ae="ar")
-EDITIONS["in"] = "en"
+EDITIONS = {"in": "en"}
 PLACES = COUNTRY_GEOGRAPHY
 
 AMBIGUOUS = set("board player match space mission release trend story update app trial safety building relationship market".split())
@@ -43,8 +43,12 @@ def parse_date(value):
     except (TypeError, ValueError, AttributeError, OverflowError):
         return None
 
+@lru_cache(maxsize=4096)
+def _term_pattern(term):
+    return re.compile(r"(?<!\w)"+re.escape(term)+r"(?!\w)",re.I)
+
 def matches(term,text):
-    return bool(re.search(r"(?<!\w)"+re.escape(term)+r"(?!\w)",text,re.I))
+    return bool(_term_pattern(term).search(text))
 
 def calculate_article_score(article,user_query,cat_keywords):
     title = article["title"]
@@ -61,13 +65,10 @@ def calculate_article_score(article,user_query,cat_keywords):
     return round(score,2)
 
 def fetch_google_news(query_text,country_code,lang_code="en"):
-    if country_code == "worldwide":
-        # Explicit English discovery edition. Story geography is evaluated separately.
-        region = GOOGLE_WORLDWIDE_EDITION
-    elif country_code in EDITIONS:
-        region = country_code
-    else:
-        raise ValueError("Unsupported RSS edition")
+    country_code = str(country_code).lower()
+    if country_code not in EDITIONS:
+        raise ValueError("Only the India RSS edition is supported")
+    region = country_code
     language = lang_code
     response = requests.get("https://news.google.com/rss/search", params={
         "q":query_text,"hl":language,"gl":region.upper(),"ceid":region.upper()+":"+language
@@ -166,7 +167,8 @@ def fetch_newsdata(
 
 
 def select_stories(rows,categories,country,query,window,now,excluded,strict_country=True,exclusion_details=None):
-    start = now.replace(hour=0,minute=0,second=0,microsecond=0) if window=="today" else now-timedelta(days={"24h":1,"7d":7,"30d":30}[window])
+    country=country.lower()
+    start = now.replace(hour=0,minute=0,second=0,microsecond=0) if window=="today" else now-timedelta(days=DATE_WINDOW_DAYS[window])
     accepted = []
     for row in rows:
         if not isinstance(row,dict):
@@ -195,12 +197,17 @@ def select_stories(rows,categories,country,query,window,now,excluded,strict_coun
         subject_text=category_evidence(title,row.get("snippet") or body)
         country_hits={code:[name for name in names.split("|") if name and matches(name,subject_text)]
                       for code,names in PLACES.items()}
+        if row.get("industry_india_evidence"):
+            country_hits["in"]+=row["industry_india_evidence"]
+        for code,hits in row.get("foreign_entity_evidence",{}).items():
+            country_hits.setdefault(code,[]).extend(hits)
         countries=[code for code,hits in country_hits.items() if hits]
+        if any(code!="in" for code in countries) and country_hits.get("in"):
+            if all(place.casefold() in INDIA_AMBIGUOUS_ALIASES for place in country_hits["in"]):
+                countries.remove("in")
         from backend.app.news_pipeline.relevance import region_match
         requested_regions=row.get("requested_regions") or []
         explicit_region=bool(requested_regions) and region_match(requested_regions,text)
-        if explicit_region and country!="worldwide" and country not in countries:
-            countries.append(country)
         evidence = " | ".join(country_hits.get(country,[]))
         eligible_categories = list(categories)
         geo_match = "explicit" if country in countries else "unknown"
@@ -213,7 +220,7 @@ def select_stories(rows,categories,country,query,window,now,excluded,strict_coun
                         "conflicting_countries":countries,
                         "matched_requested_region":explicit_region}
                 continue
-            scoped = row.get("scope_country")==country and row.get("provider") in COUNTRY_SCOPED_PROVIDERS
+            scoped = str(row.get("scope_country","")).lower()==country and row.get("provider") in COUNTRY_SCOPED_PROVIDERS
             if scoped:
                 geo_match="query_scoped"
             else:

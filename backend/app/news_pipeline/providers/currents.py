@@ -12,7 +12,7 @@ class Currents(NewsProvider):
                   "query": discovery_query(r)}
         if not params["query"]:
             params.pop("query")
-        if r.genre() in {"general","business","entertainment","health","science","sports","technology","politics","world"}:
+        if len(r.topics())==1 and r.genre() in {"general","business","entertainment","health","science","sports","technology","politics","world"}:
             params["category"] = r.genre()
         if r.country != "worldwide":
             params["country"] = r.country.upper()

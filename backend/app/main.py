@@ -16,9 +16,10 @@ from backend.app.core.constants import (
     COUNTRIES,
     AUDIO_LANGUAGES,
     ACCENTS,
+    INDIA_STATES_AND_UTS, DATE_WINDOWS,
 )
 from backend.app.schemas.news import (
-    OptionItem,
+    OptionItem, CountryItem,
     AccentItem,
     OptionsResponse,
     NewsRequest,
@@ -97,7 +98,7 @@ def get_options():
     categories = list(CUSTOM_CATEGORIES.keys())
 
     countries = [
-        OptionItem(label=label, code=code)
+        CountryItem(name=label, code=code)
         for label, code in COUNTRIES.items()
     ]
 
@@ -113,6 +114,7 @@ def get_options():
 
     return OptionsResponse(
         categories=categories,
+        states_uts=INDIA_STATES_AND_UTS,date_windows=DATE_WINDOWS,
         countries=countries,
         languages=languages,
         accents=accents
@@ -121,99 +123,95 @@ def get_options():
 
 @app.post("/api/news", response_model=NewsResponse, tags=["News"])
 def get_news(request: NewsRequest):
-    """
-    Retrieves, deduplicates, scores, and optionally translates news articles matching user criteria.
-    Falls back gracefully to Google News RSS if NewsData.io credentials are unavailable or return empty/error states.
-    """
-    # 1. Validate Category
-    categories = request.categories or [request.category]
-    if any(c not in CUSTOM_CATEGORIES for c in categories):
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported category '{request.category}'. Must be one of: {list(CUSTOM_CATEGORIES.keys())}"
-        )
-
-    # 2. Validate Country
+    """Use the unified pipeline only; preserve its winner order and source context."""
+    from backend.app.news_pipeline.models import BriefingRequest
+    from backend.app.news_pipeline.compat import fetch_for_ui, pipeline_meta, public_diagnostics
     from backend.app.core.constants import ISO_COUNTRY_CODES
-    valid_country_codes = ISO_COUNTRY_CODES | {"worldwide"}
-    if request.country not in valid_country_codes:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported country code '{request.country}'. Must be one of: {list(valid_country_codes)}"
-        )
-
-    # 3. Validate Language
     import re
+    try:
+        category=BriefingRequest.category_name(request.category)
+        categories=BriefingRequest.category_names(request.categories or [category])
+    except ValueError:
+        raise HTTPException(422,"Unsupported category") from None
+    if request.country!="IN":
+        raise HTTPException(422,"Unsupported country code")
     if not re.fullmatch(r"[a-z]{2}",request.language):
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported language code '{request.language}'. Use a two-letter ISO language code."
-        )
-
-    from backend.app.news_pipeline.compat import fetch_for_ui
-    raw_articles, diagnostics = fetch_for_ui(request)
-    providers_used = diagnostics["article_providers"]
-    source_used = providers_used[0] if len(providers_used)==1 else "mixed" if providers_used else "unavailable"
-    final_main = [a for a in raw_articles if a["description"]]
-    final_mini = [a for a in raw_articles if not a["description"]]
-
-    processed_main, processed_mini = [], []
-    failed = 0
+        raise HTTPException(422,"Unsupported language code")
+    # Primary genre and category list must agree for every provider's native enum.
+    category=categories[0]
+    if len(categories)>1 and any(CUSTOM_CATEGORIES[c].get("match_all") for c in categories):
+        raise HTTPException(422,"All Categories cannot be combined with individual categories")
+    request=request.model_copy(update={"category":category,"categories":categories})
+    raw_articles,diagnostics=fetch_for_ui(request)
+    processed_main,processed_mini,ordered=[],[],[]
+    failed=0
     from backend.app.services.nlp_service import summarize_text_concise
-    for article in sorted(final_main + final_mini,key=lambda a:a["score"],reverse=True):
-        if len(processed_main)+len(processed_mini) >= request.max_articles:
-            break
-        title, body = article["title"], article["description"]
-        sentiment = get_news_sentiment(title,body)
-        summary = summarize_text_concise(title,body,body) if body else ""
-        status_label = "not_requested"
+    for index,article in enumerate(raw_articles,1):
+        title,body=article["title"],article["description"]
+        sentiment=get_news_sentiment(title,body)
+        summary=summarize_text_concise(title,body,body) if body else ""
+        original_summary=summary
+        translated_title=None
+        status_label="not_requested"
         if request.auto_translate:
-            try:
-                title = translate_to_target_lang(title,request.language)
-                summary = translate_to_target_lang(summary,request.language)
-                status_label = "language_verified"
-            except ValueError:
-                failed += 1
-                logger.warning("Rejected article translation for %s",request.language)
-                continue
-        fields = dict(title=title,link=article["link"],source_id=article["source_id"],
-            pub_date=article["pubDate"],score=article["score"],sentiment=sentiment,
-            coverage=article["coverage"],translation_status=status_label,
-            enriched_context=article["enriched_context"],context_sources=article["context_sources"])
+            # Discovery already requested the selected language. Keep source
+            # headlines canonical, and avoid unnecessary English translation.
+            status_label="source_language"
+            if request.language!="en":
+                try:
+                    translated_title=translate_to_target_lang(title,request.language)
+                    summary=translate_to_target_lang(summary,request.language)
+                    status_label="language_verified"
+                except ValueError:
+                    failed+=1
+                    translated_title=None
+                    summary=original_summary
+                    status_label="failed"
+                    logger.warning("Display translation could not be verified for %s",request.language)
+        fields=dict(match_scope=article.get("match_scope","exact"),match_reason=article.get("match_reason",""),
+            effective_lookback_days=article.get("effective_lookback_days",request.lookback_days or 2),title=title,original_title=title,translated_title=translated_title,
+            link=article["link"],source_id=article["source_id"],pub_date=article["pubDate"],
+            score=article["score"],sentiment=sentiment,coverage=article["coverage"],
+            translation_status=status_label,enriched_context=article["enriched_context"],
+            context_sources=article["context_sources"],cluster_id=article.get("cluster_id",""),
+            rank=article.get("rank",index),providers=article.get("providers",sorted({
+                p for report in article["coverage"] for p in report.get("providers",[report["provider"]])})),
+            domains=article.get("domains",[]),published_at=article.get("published_at",article["pubDate"]),
+            source_name=article.get("source_name",article["source_id"]),
+            context_characters=sum(map(len,article["enriched_context"])))
         if body:
-            processed_main.append(ArticleItem(**fields,summary=summary,country=", ".join(article["country"]) or "unknown"))
+            item=ArticleItem(**fields,summary=summary,country=", ".join(article["country"]) or "unknown")
+            processed_main.append(item)
         else:
-            processed_mini.append(MiniArticleItem(**fields))
+            item=MiniArticleItem(**fields)
+            processed_mini.append(item)
+        ordered.append(item)
     record("translation_failures",failed)
-    diagnostics["translation_failures"] = failed
+    diagnostics["translation_failures"]=failed
+    diagnostics["requested_stories"]=request.max_articles
+    diagnostics["returned_stories"]=len(ordered)
     from collections import Counter
-    diagnostics["selected_by_provider"]=dict(Counter(provider for story in processed_main+processed_mini
-        for provider in {r["provider"] for r in story.coverage}))
-    if not processed_main and not processed_mini:
-        unavailable = failed or not any(v in {"ok","cached"} for v in diagnostics["providers"].values()) or bool({"failed","quota_limited","unauthorized","enrichment_failed"}.intersection(diagnostics["providers"].values()))
-        raise HTTPException(503 if unavailable else 404,detail=dict(message=("The news providers returned no stories matching the selected country, category and dates. Try a wider publication window. "+("Some stories had no verifiable event location. " if diagnostics.get("excluded",{}).get("unverified_geography") else "")+"See provider status for availability."),**diagnostics))
-
-    # 8. Compute Sentiment Profile
-    all_sentiments = [a.sentiment for a in processed_main] + [a.sentiment for a in processed_mini]
-    sentiment_summary = SentimentSummary(
-        positive=all_sentiments.count("Positive"),
-        neutral=all_sentiments.count("Neutral"),
-        negative=all_sentiments.count("Negative")
-    )
-
-    return NewsResponse(
-        status="partial" if failed or bool({"failed","quota_limited","unauthorized","enrichment_failed"}.intersection(diagnostics["providers"].values())) else "success",
-        diagnostics=diagnostics,
-        source=source_used,
-        category=", ".join(categories),
-        country=request.country,
-        language=request.language,
-        total_main=len(processed_main),
-        total_mini=len(processed_mini),
-        main_articles=processed_main,
-        mini_articles=processed_mini,
-        sentiment_summary=sentiment_summary
-    )
+    diagnostics["selected_by_provider"]=dict(Counter(p for story in ordered for p in story.providers))
+    meta=pipeline_meta(raw_articles,diagnostics)
+    public=public_diagnostics(diagnostics)
+    if not ordered:
+        states=set(diagnostics.get("providers",{}).values())
+        unavailable=not bool(states & {"ok","cached"}) or bool(states & {"failed","quota_limited","unauthorized","enrichment_failed"})
+        raise HTTPException(503 if unavailable else 404,detail=dict(
+            message="No verified articles available for the selected country, region, category and dates. "
+                    "Review provider status or try a wider publication window.",
+            pipeline_meta=meta,**public))
+    providers_used=diagnostics.get("article_providers",[])
+    source=providers_used[0] if len(providers_used)==1 else "mixed" if providers_used else "unavailable"
+    sentiments=[story.sentiment for story in ordered]
+    partial=failed or len(ordered)<request.max_articles or any(
+        value not in {"ok","cached","disabled","skipped","skipped_rich_context"} for value in diagnostics.get("providers",{}).values())
+    return NewsResponse(status="partial" if partial else "success",diagnostics=public,
+        pipeline_meta=meta,stories=ordered,source=source,category=", ".join(categories),
+        country=request.country,language=request.language,total_main=len(processed_main),
+        total_mini=len(processed_mini),main_articles=processed_main,mini_articles=processed_mini,
+        sentiment_summary=SentimentSummary(positive=sentiments.count("Positive"),
+            neutral=sentiments.count("Neutral"),negative=sentiments.count("Negative")))
 
 
 @app.post("/api/podcast", tags=["Podcast"])
