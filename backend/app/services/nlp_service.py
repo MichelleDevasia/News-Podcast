@@ -6,26 +6,35 @@ Extracted faithfully from app.py without altering rules, stopwords, or threshold
 
 import re
 from deep_translator import GoogleTranslator
+from langdetect import DetectorFactory, detect_langs, LangDetectException
+
+DetectorFactory.seed = 0
+
+def verified_language(text, target):
+    try:
+        result = detect_langs(text)[0]
+        return result.lang == target and result.prob >= 0.90
+    except LangDetectException:
+        return False
 
 
 def translate_to_target_lang(text: str, target_lang: str) -> str:
-    """
-    Translates input text to a target language code.
-    If already English and standard ASCII, skips translation.
-    Catches errors gracefully and returns the original text on failure.
-    """
-    if not text or not text.strip():
+    if not text.strip():
+        return ""
+    if verified_language(text,target_lang):
         return text
     try:
-        if target_lang == 'en':
-            if any(ord(char) > 127 for char in text):
-                return GoogleTranslator(source='auto', target='en').translate(text)
-            return text
-        else:
-            return GoogleTranslator(source='auto', target=target_lang).translate(text)
-    except Exception:
-        pass
-    return text
+        output = GoogleTranslator(source="auto",target=target_lang).translate(text)
+    except Exception as exc:
+        raise ValueError("Translation provider unavailable") from exc
+    ranges = {"ml":(0xD00,0xD7F),"hi":(0x900,0x97F),"ta":(0xB80,0xBFF),"kn":(0xC80,0xCFF),"en":(65,122)}
+    low,high = ranges.get(target_lang,(0,0x10FFFF))
+    letters = [ord(c) for c in (output or "") if c.isalpha()]
+    if not letters or sum(low<=c<=high for c in letters)/len(letters)<0.65:
+        raise ValueError("Translation failed target script validation")
+    if not verified_language(output,target_lang):
+        raise ValueError("Translation language could not be verified")
+    return output.strip()
 
 
 def is_similar_to_existing(title: str, existing_titles: set | list, threshold: float = 0.45) -> bool:
@@ -100,13 +109,19 @@ def get_news_sentiment(title: str, description: str) -> str:
         "support", "peace", "summit", "achieve", "rescue", "save", "profit", "boost"
     }
 
-    words = set(re.findall(r'\b\w+\b', text))
-    neg_hits = len(words.intersection(negative_words))
-    pos_hits = len(words.intersection(positive_words))
-
-    if neg_hits > pos_hits:
-        return "Negative"
-    elif pos_hits > neg_hits:
-        return "Positive"
-    else:
-        return "Neutral"
+    positive_words.update({"recovery","rescued","recovered","approved"})
+    negative_words.update({"deaths","injuries","injured","collapse"})
+    signals=set()
+    for clause in re.split(r"[.,;!?]|\bbut\b", text):
+        tokens = re.findall(r"\b\w+\b",clause)
+        for index,word in enumerate(tokens):
+            direction = 1 if word in positive_words else -1 if word in negative_words else 0
+            if not direction:
+                continue
+            context=tokens[max(0,index-3):index]
+            if any(t in {"no","never","without","not","denies","denied","avoided","prevented"} for t in context):
+                continue
+            signals.add(direction)
+    if signals=={1}: return "Positive"
+    if signals=={-1}: return "Negative"
+    return "Neutral"

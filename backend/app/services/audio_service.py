@@ -91,9 +91,9 @@ def generate_audio(text: str, lang: str = "en", tld: str = "com") -> Optional[io
         return None
     try:
         if lang == "en":
-            tts = gTTS(text=text, lang=lang, tld=tld, slow=False)
+            tts = gTTS(text=text, lang=lang, tld=tld, slow=False, timeout=15)
         else:
-            tts = gTTS(text=text, lang=lang, slow=False)
+            tts = gTTS(text=text, lang=lang, slow=False, timeout=15)
         fp = io.BytesIO()
         tts.write_to_fp(fp)
         fp.seek(0)
@@ -118,25 +118,30 @@ def generate_dual_host_audio(
     combined_bytes = b""
     for text, host_num in segments:
         if not text or not text.strip():
-            continue
+            return None
         try:
             if lang_code == "en":
                 # Alternate TLDs for English (US vs UK accent)
-                current_tld = accent_tld if host_num == 0 else "co.uk"
-                tts = gTTS(text=text, lang=lang_code, tld=current_tld, slow=False)
+                current_tld = accent_tld
+                tts = gTTS(text=text, lang=lang_code, tld=current_tld, slow=False, timeout=15)
             else:
                 # Alternate speeds for non-English languages
                 current_slow = False if host_num == 0 else True
-                tts = gTTS(text=text, lang=lang_code, slow=current_slow)
+                tts = gTTS(text=text, lang=lang_code, slow=current_slow, timeout=15)
 
             fp = io.BytesIO()
             tts.write_to_fp(fp)
+            if not fp.tell():
+                logger.error("Empty speech segment")
+                return None
             combined_bytes += fp.getvalue()
         except Exception as e:
             logger.error(f"Segment TTS Error: {e}")
+            return None
 
     if combined_bytes:
         buffer = io.BytesIO(combined_bytes)
         buffer.seek(0)
         return buffer
     return None
+
