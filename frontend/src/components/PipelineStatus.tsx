@@ -6,10 +6,10 @@ export function PipelineStatus({meta,onRetry}:{meta:PipelineMeta|null;onRetry?:(
  if(!meta)return null;
  const active=Object.entries(meta.providers).filter(([,s])=>s==='ok'||s==='cached');
  const fill=meta.fill_summary;
- return <div>
+ return <div className="pipeline-status">
   <p role="status">
    {meta.returned_stories} / {meta.requested_stories} stories
-   {fill && <> ? {fill.exact} exact, {fill.expanded_window} broader window, {fill.india_fallback} All India, {fill.india_top_news_fallback} top India fallback</>}.
+   {fill && <> / {fill.exact} exact, {fill.expanded_window} broader window, {fill.india_fallback} All India, {fill.india_top_news_fallback} top India fallback</>}.
    {' '}Providers active: {active.map(([p,s])=>(PROVIDERS[p]??p)+(s==='cached'?' (cached)':'')).join(', ')||'none'}.
    {meta.attributions.map(url=><span key={url}> Reporting via <a href={url} target="_blank" rel="noreferrer">World News API</a>.</span>)}
    {meta.warnings.map(w=><span key={w}> {w}</span>)}

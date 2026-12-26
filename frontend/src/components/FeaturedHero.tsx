@@ -1,132 +1,19 @@
-import React from 'react';
-const Globe3D = React.lazy(() => import('./Globe3D').then(module => ({default:module.Globe3D})));
-import type { ArticleItem, MiniArticleItem } from '../types/news';
+import type {ArticleItem,MiniArticleItem} from '../types/news';
+import type {StateUTItem} from '../types/options';
+import {IndiaMap} from './IndiaMap';
+import {Icon} from './Icon';
 import './FeaturedHero.css';
-
-interface FeaturedHeroProps {
-  theme: 'dark' | 'light';
-  articles: ArticleItem[];
-  miniArticles: MiniArticleItem[];
-  selectedCategory: string;
-  onOpenBriefingStudio: () => void;
-  onArticleClick?: (article: ArticleItem) => void;
+interface Props {theme:'dark'|'light';articles:ArticleItem[];miniArticles:MiniArticleItem[];selectedCategory:string;onOpenBriefingStudio:()=>void;onArticleClick?:(article:ArticleItem)=>void;states:StateUTItem[];selectedState:string;onSelectState:(code:string)=>void;loading?:boolean}
+export function FeaturedHero({articles,miniArticles,selectedCategory,onOpenBriefingStudio,onArticleClick,states,selectedState,onSelectState,loading=false}:Props) {
+ const lead=articles[0];const others=articles.length>1?articles.slice(1):miniArticles;
+ return <section className="featured-hero-container" aria-label="Featured News and India Explorer"><div className="featured-hero-grid">
+  <div className="lead-story-col">
+   <div className="editorial-kicker"><span className="kicker-line"/><span className="kicker-text">{lead?'YOUR BRIEFING / '+selectedCategory:'A NEW WAY TO FOLLOW INDIA'}</span></div>
+   {lead?<article className="lead-article-card" onClick={()=>onArticleClick?.(lead)}><span className="hero-story-label">THE LEAD STORY</span><h2 className="lead-headline has-story"><a href={lead.link} target="_blank" rel="noreferrer">{lead.title}</a></h2><p className="lead-summary">{lead.summary}</p><div className="lead-meta"><span>{lead.source_id}</span><span>{lead.pub_date?new Date(lead.pub_date).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'Date unavailable'}</span></div></article>:<div className="lead-intro-block"><h2 className="lead-headline">A whole country.<br/><em>Your kind<br className="hero-line-break"/> of briefing.</em></h2><p className="lead-summary">Closer to your city. Tuned to your interests.<br/>Discover the stories that matter, then turn them into a two-host conversation.</p></div>}
+   <div className="hero-action-block"><button type="button" className="editorial-cta-btn" onClick={onOpenBriefingStudio}>Create your briefing <Icon name="arrow" size={20}/></button><a className="hero-secondary-link" href="#how-it-works">How it works <Icon name="external" size={16}/></a></div>
+   <div className="hero-proof"><span><Icon name="pin" size={16}/>Built around your location</span><span><Icon name="headphones" size={16}/>Made for listening</span></div>
+   {others.length>0&&<details className="secondary-stories-strip"><summary>Also in this briefing <span>{others.length} more stories</span></summary><ul className="secondary-list">{others.map((article,index)=><li key={article.link+'-'+index}><a href={article.link} target="_blank" rel="noreferrer"><span className="secondary-num">{String(index+2).padStart(2,'0')}</span><span>{article.title}</span><Icon name="external" size={15}/></a></li>)}</ul></details>}
+  </div>
+  <IndiaMap states={states} selected={selectedState} onSelect={onSelectState} onConfigure={onOpenBriefingStudio} disabled={loading||!states.length} hasResults={!!lead}/>
+ </div></section>;
 }
-
-export const FeaturedHero: React.FC<FeaturedHeroProps> = ({
-  theme,
-  articles,
-  miniArticles,
-  selectedCategory,
-  onOpenBriefingStudio,
-  onArticleClick,
-}) => {
-  const leadArticle = articles.length > 0 ? articles[0] : null;
-  const secondaryArticles = articles.length > 1
-    ? articles.slice(1)
-    : miniArticles.map((m) => ({
-        ...m,
-        title: m.title,
-        summary: '',
-        link: m.link,
-        country: '',
-        source_id: m.source_id,
-        pub_date: m.pub_date,
-        score: m.score,
-        sentiment: m.sentiment,
-      }));
-
-  return (
-    <section className="featured-hero-container" aria-label="Featured News and Global Telemetry">
-      <div className="featured-hero-grid">
-        {/* Left Column: Lead Story & Editorial Brief */}
-        <div className="lead-story-col">
-          <div className="editorial-kicker">
-            <span className="kicker-line" aria-hidden="true"></span>
-            <span className="kicker-text">
-              {leadArticle ? `FRONT PAGE • ${leadArticle.source_id.toUpperCase()}` : `TOP STORY • ${selectedCategory.toUpperCase()}`}
-            </span>
-          </div>
-
-          {leadArticle ? (
-            <article className="lead-article-card" onClick={() => onArticleClick && onArticleClick(leadArticle)}>
-              <h2 className="lead-headline">
-                <a href={leadArticle.link} target="_blank" rel="noopener noreferrer">
-                  {leadArticle.title}
-                </a>
-              </h2>
-              <p className="lead-summary">{leadArticle.summary}</p>
-
-              <div className="lead-meta">
-                <span className="meta-source">{leadArticle.source_id}</span>
-                <span className="meta-sep">•</span>
-                <span className="meta-date">{leadArticle.pub_date}</span>
-                {leadArticle.sentiment && (
-                  <>
-                    <span className="meta-sep">•</span>
-                    <span className={`meta-sentiment ${leadArticle.sentiment.toLowerCase()}`}>
-                      {leadArticle.sentiment}
-                    </span>
-                  </>
-                )}
-              </div>
-            </article>
-          ) : (
-            <div className="lead-intro-block">
-              <h2 className="lead-headline">
-                Indian news.<br />
-                <span className="editorial-accent">Audio briefings.</span>
-              </h2>
-              <p className="lead-summary">
-                Curated from trusted international reporting and transformed into natural, conversational dual-host podcasts in your chosen language.
-              </p>
-            </div>
-          )}
-
-          {/* Prominent Briefing Entry Point */}
-          <div className="hero-action-block">
-            <button
-              type="button"
-              className="editorial-cta-btn"
-              onClick={onOpenBriefingStudio}
-            >
-              <span>Create your briefing</span>
-              <span className="btn-arrow" aria-hidden="true">→</span>
-            </button>
-            <span className="hero-trust-badge">
-              <span className="check-mark">✓</span> Powered by real-time NLP & gTTS
-            </span>
-          </div>
-
-          {/* Secondary Editorial Stories / Quick Dispatch */}
-          {secondaryArticles.length > 0 && (
-            <div className="secondary-stories-strip">
-              <h3 className="secondary-title">Developing Dispatches</h3>
-              <ul className="secondary-list">
-                {secondaryArticles.map((art, idx) => (
-                  <li key={idx} className="secondary-item">
-                    <a href={art.link} target="_blank" rel="noopener noreferrer" className="secondary-link">
-                      <span className="secondary-num">{idx + 1}.</span>
-                      <span className="secondary-headline">{art.title}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-
-        {/* Right Column: Genuine 3D Rotating Globe */}
-        <div className="globe-col">
-          <div className="globe-frame">
-            <div className="globe-editorial-caption">
-              <span className="caption-dot"></span>
-              <span>India coverage and regional briefings</span>
-            </div>
-
-            <React.Suspense fallback={null}><Globe3D theme={theme} /></React.Suspense>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-};

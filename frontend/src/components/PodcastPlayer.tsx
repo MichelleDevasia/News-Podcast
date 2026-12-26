@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { ArticleItem, MiniArticleItem } from '../types/news';
 import './PodcastPlayer.css';
+import {Icon} from './Icon';
 import { useAudioSource } from './useAudioSource';
 
 interface PodcastPlayerProps {
@@ -11,6 +12,7 @@ interface PodcastPlayerProps {
   miniArticles: MiniArticleItem[];
   onBackToNews: () => void;
   onNewBriefing: () => void;
+  onTimeUpdate?: (seconds:number) => void;
 }
 
 export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
@@ -21,6 +23,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
   miniArticles,
   onBackToNews,
   onNewBriefing,
+  onTimeUpdate,
 }) => {
   const [playbackError,setPlaybackError] = useState('');
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -42,6 +45,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
   const handleTimeUpdate = () => {
     if (audioRef.current) {
       setCurrentTime(audioRef.current.currentTime);
+      onTimeUpdate?.(audioRef.current.currentTime);
     }
   };
 
@@ -54,6 +58,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const time = Number(e.target.value);
     setCurrentTime(time);
+    onTimeUpdate?.(time);
     if (audioRef.current) {
       audioRef.current.currentTime = time;
     }
@@ -113,7 +118,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
         {/* Title Block */}
         <div className="player-meta-block">
           <h2 className="podcast-episode-title">
-            🎙️ Daily {category} News Briefing
+            {category} / Your audio briefing
           </h2>
           <p className="podcast-episode-sub">
             Dual-host conversational briefing covering {totalStories} verified news stories ({language.toUpperCase()} Narration)
@@ -129,7 +134,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
             onClick={togglePlay}
             aria-label={isPlaying ? 'Pause podcast' : 'Play podcast'}
           >
-            {isPlaying ? '⏸' : '▶'}
+            <Icon name={isPlaying?'pause':'play'} size={23}/>
           </button>
 
           {/* Time & Progress */}
@@ -152,7 +157,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
           }}>{[0.75,1,1.25,1.5,2].map(n => <option key={n} value={n}>{n}x</option>)}</select></label>
           {/* Volume Control */}
           <div className="volume-group">
-            <span className="vol-icon" aria-hidden="true">🔊</span>
+            <span className="vol-icon" aria-hidden="true"><Icon name="speaker" size={17}/></span>
             <input
               type="range"
               min={0}
@@ -173,7 +178,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
               className="download-mp3-btn"
               title="Download MP3 file"
             >
-              <span>💾 Download MP3</span>
+              <span><Icon name="download" size={16}/> Download MP3</span>
             </a>
           )}
         </div>

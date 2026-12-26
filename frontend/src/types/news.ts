@@ -98,3 +98,8 @@ export interface PodcastRequest {
   category:string;language:string;accent:string;
   main_articles:ArticlePayload[];mini_articles:MiniArticlePayload[];
 }
+export interface EpisodeTurn {host:'A'|'B';text:string;sources?:number[]}
+export interface EpisodeChunk {host:'A'|'B';text:string;turn_index:number;start:number;end:number}
+export interface EpisodeProgress {elapsed_seconds?:number;stage_elapsed_seconds?:number;heartbeat_at?:string;attempt?:number;job_id:string;state:'running'|'completed'|'failed'|'interrupted';stage:string;message:string;completed?:number;total?:number;error_status?:number}
+export interface EpisodeResult {audio:Blob;turns:EpisodeTurn[];timeline:EpisodeChunk[];voice_provider:string;voices:string[];duration_seconds:number;warnings:string[];duration_status:string}
+export interface SpeechCapabilities {neural_available:boolean;desktop_available:boolean;desktop_voices:string[];ffmpeg_available:boolean;languages:Record<string,{name:string;candidate_voices:string[];available:boolean;accents:string[];quality_verified:boolean}>;limitation:string;durations:number[]}

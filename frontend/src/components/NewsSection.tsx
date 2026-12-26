@@ -3,6 +3,7 @@ import { MATCH_SCOPE_LABELS } from '../services/matchScope';
 import { storyCards, orderedStories } from '../services/pipeline';
 import type { NewsResponse } from '../types/news';
 import './NewsSection.css';
+import {Icon} from './Icon';
 
 interface NewsSectionProps {
   newsData: NewsResponse;
@@ -64,10 +65,10 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
             </span>
           </div>
           <h2 className="news-section-title">
-            Latest Reporting: {category}
+            Your reading list: {category}
           </h2>
           <p className="news-section-subtitle">
-            {totalArticles} articles verified and ranked by importance, recency, and editorial weight.
+            {totalArticles} stories grouped and ranked, with source reporting for every briefing.
           </p>
         </div>
 
@@ -86,7 +87,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
               </>
             ) : (
               <>
-                <span className="mic-icon" aria-hidden="true">🎙️</span>
+                <span className="mic-icon" aria-hidden="true"><Icon name="headphones" size={18}/></span>
                 <span>Generate Podcast ({totalArticles} stories)</span>
               </>
             )}
@@ -96,16 +97,16 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
 
       {/* Sentiment Summary Bar */}
       <div className="sentiment-strip">
-        <span className="sentiment-strip-title">Sentiment Distribution:</span>
+        <span className="sentiment-strip-title">Story tone:</span>
         <div className="sentiment-tags">
           <span className="sentiment-tag positive">
-            🙂 Positive: {sentiment_summary.positive}
+            Positive: {sentiment_summary.positive}
           </span>
           <span className="sentiment-tag neutral">
-            😐 Neutral: {sentiment_summary.neutral}
+            Neutral: {sentiment_summary.neutral}
           </span>
           <span className="sentiment-tag negative">
-            🙁 Negative: {sentiment_summary.negative}
+            Negative: {sentiment_summary.negative}
           </span>
         </div>
       </div>
@@ -216,8 +217,8 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
         <button onClick={()=>window.speechSynthesis?.cancel()}>Stop article playback</button>
         {orderedStories(newsData).map((article,i)=><section key={i}><h4>{article.title}</h4>
           <button onClick={()=>listen(article.title+'. '+('summary' in article ? article.summary : ''))}>Listen to story</button>
-          {article.coverage?.map((report,j)=><p key={j}><a href={report.original_url} target="_blank" rel="noreferrer">{report.publisher} ? {report.title}</a>
-            {' ? '+((report.countries || []).join(', ') || 'Unknown geography')}</p>)}</section>)}</details>
+          {article.coverage?.map((report,j)=><p key={j}><a href={report.original_url} target="_blank" rel="noreferrer">{report.publisher} / {report.title}</a>
+            {' / '+((report.countries || []).join(', ') || 'Unknown geography')}</p>)}</section>)}</details>
       {attribution.map(url=><p key={url}>Additional reporting via <a href={url} target="_blank" rel="noreferrer">World News API</a></p>)}
       {/* Bottom CTA */}
       <div className="news-bottom-cta">
@@ -234,7 +235,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
             </>
           ) : (
             <>
-              <span className="mic-icon" aria-hidden="true">🎙️</span>
+              <span className="mic-icon" aria-hidden="true"><Icon name="headphones" size={18}/></span>
               <span>Listen to this Briefing as a Podcast</span>
             </>
           )}

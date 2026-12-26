@@ -1,4 +1,5 @@
 import React from 'react';
+import {Icon} from './Icon';
 import './CategoryNav.css';
 
 interface CategoryNavProps {
@@ -9,7 +10,7 @@ interface CategoryNavProps {
 }
 
 export const CategoryNav: React.FC<CategoryNavProps> = ({
-  categories: _categories,
+  categories,
   selectedCategory,
   onSelectCategory,
   onOpenBriefingStudio,
@@ -60,6 +61,7 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
                   className={`catnav-btn ${active ? 'active' : ''}`}
                   onClick={() => onSelectCategory(backendKey)}
                   aria-current={active ? 'page' : undefined}
+                  disabled={!categories.includes(backendKey)}
                 >
                   {catLabel}
                 </button>
@@ -76,7 +78,7 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
             onClick={onOpenBriefingStudio}
             title="Open Briefing Studio to customize destination, topic, and voice"
           >
-            <span className="studio-icon">⚙️</span>
+            <span className="studio-icon"><Icon name="sliders" size={14}/></span>
             <span>Studio</span>
           </button>
         </div>

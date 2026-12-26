@@ -6,6 +6,7 @@ import type {NewsResponse,ArticleItem,MatchScope,PipelineMeta} from '../src/type
 async function setup(page:Page) {
  await page.route('**/api/health',r=>r.fulfill({json:{status:'healthy'}}));
  await page.route('**/api/options',r=>r.fulfill({json:INDIA_OPTIONS}));
+ await page.route('**/api/episode/capabilities',r=>r.fulfill({json:{neural_available:false,desktop_available:true,desktop_voices:['David','Zira'],ffmpeg_available:true,languages:{en:{name:'English',available:true,accents:['com'],candidate_voices:['David','Zira'],quality_verified:false}},limitation:'Test fixture',durations:[5,10,15,20,30]}}));
 }
 function news(count:number,requested=count,failed=false):NewsResponse {
  const scopes:MatchScope[]=['exact','exact','expanded_window','india_fallback','india_top_news_fallback'];
@@ -45,7 +46,7 @@ function news(count:number,requested=count,failed=false):NewsResponse {
 
 test('options expose India, all states/UTs, all categories and the 48h default',async({page})=>{
  await setup(page);
- await page.goto('/');
+ await page.goto('/#studio');
  await expect(page.locator('#country-select')).toHaveText('India');
  await expect(page.locator('select#country-select')).toHaveCount(0);
  await expect(page.locator('#state-select option')).toHaveCount(37);
@@ -65,7 +66,7 @@ for(const [language,state] of [['en',''],['ml','KL'],['ta','TN'],['hi','DL'],['k
    requests.push(r.request().postDataJSON());
    return r.fulfill({status:404,json:{detail:{message:'No verified articles available',pipeline_meta:meta}}});
   });
-  await page.goto('/');
+  await page.goto('/#studio');
   await page.locator('#state-select').selectOption(state);
   await page.locator('#city-input').fill(' regional focus ');
   await page.locator('#query-input').fill(' source facts ');
@@ -93,11 +94,11 @@ for(const count of [5,10]) {
   const data=news(count);
   await page.route('**/api/news',r=>r.fulfill({json:data}));
   const episodes:Record<string,unknown>[]=[];
-  await page.route('**/api/episode',r=>{
+  await page.route('**/api/episode/jobs',r=>{
    episodes.push(r.request().postDataJSON());
    return r.fulfill({status:503,json:{detail:'Offline test stops before model/audio.'}});
   });
-  await page.goto('/');
+  await page.goto('/#studio');
   await page.locator('#state-select').selectOption('KL');
   await page.locator('#count-range').fill(String(count));
   await page.getByLabel('Target episode length').selectOption('10');
@@ -127,7 +128,7 @@ for(const count of [5,10]) {
 test('only provider failure plus a real shortfall produces the warning banner',async({page})=>{
  await setup(page);
  await page.route('**/api/news',r=>r.fulfill({json:news(3,5,true)}));
- await page.goto('/');
+ await page.goto('/#studio');
  await page.getByRole('button',{name:'Find my stories'}).click();
  await expect(page.locator('#news-results article')).toHaveCount(3);
  await expect(page.locator('.app-error-banner')).toHaveCount(1);
@@ -138,7 +139,7 @@ test('initial category navigation uses India, All India, 48h and five minutes',a
  await setup(page);
  const requests:Record<string,unknown>[]=[];
  await page.route('**/api/news',r=>{requests.push(r.request().postDataJSON());return r.fulfill({json:news(5)})});
- await page.goto('/');
+ await page.goto('/#studio');
  await page.getByRole('navigation',{name:'Editorial News Sections'}).getByRole('button',{name:'Technology',exact:true}).click();
  await expect.poll(()=>requests.length).toBe(1);
  expect(requests[0]).toMatchObject({country:'IN',state:'',city_keyword:'',date_window:'48h',
@@ -149,9 +150,11 @@ test('existing Chrome player decodes, seeks, changes speed/volume and downloads 
  test.skip(!existsSync('tests/fixtures/spoken.mp3'),'Optional local speech fixture is absent.');
  await setup(page);
  await page.route('**/api/news',r=>r.fulfill({json:news(1)}));
- await page.route('**/api/episode',r=>r.fulfill({json:{mp3:readFileSync('tests/fixtures/spoken.mp3').toString('base64'),
+ await page.route('**/api/episode/jobs',r=>r.fulfill({status:202,json:{job_id:'test-job'}}));
+ await page.route('**/api/episode/jobs/test-job',r=>r.fulfill({json:{job_id:'test-job',state:'completed',stage:'completed',message:'Ready'}}));
+ await page.route('**/api/episode/jobs/test-job/result',r=>r.fulfill({json:{mp3:readFileSync('tests/fixtures/spoken.mp3').toString('base64'),
   turns:[{host:'A',text:'This is the local playback test.'}]}}));
- await page.goto('/');
+ await page.goto('/#studio');
  await page.locator('#count-range').fill('1');
  await page.getByRole('button',{name:'Find my stories'}).click();
  await page.locator('.generate-podcast-btn').first().click();
@@ -168,4 +171,101 @@ test('existing Chrome player decodes, seeks, changes speed/volume and downloads 
  const download=page.waitForEvent('download');
  await page.locator('[download]').click();
  expect((await download).suggestedFilename()).toMatch(/\.mp3$/);
+});
+
+test('job progress, measured transcript timing and failed regeneration preserve the last episode',async({page})=>{
+ test.skip(!existsSync('tests/fixtures/spoken.mp3'),'Local speech fixture absent');
+ await setup(page);
+ await page.route('**/api/news',r=>r.fulfill({json:news(1)}));
+ let generation=0,reads=0,resumed=false;
+ await page.route('**/api/episode/jobs',r=>{
+  generation++;reads=0;return r.fulfill({status:202,json:{job_id:'browser-job-'+generation}});
+ });
+ await page.route('**/api/episode/jobs/browser-job-*/retry',r=>{
+  resumed=true;return r.fulfill({status:202,json:{job_id:'browser-job-2'}});
+ });
+ await page.route('**/api/episode/jobs/browser-job-*',r=>{
+  reads++;
+  return r.fulfill({json:{job_id:'browser-job-'+generation,state:generation===2&&!resumed?'failed':reads===1?'running':'completed',
+   elapsed_seconds:602,stage_elapsed_seconds:43,heartbeat_at:'2026-12-26T13:00:00Z',stage:'generating_audio',message:generation===2&&!resumed?'Speech stopped; completed chunks retained':'Speech chunks 1 / 4'}});
+ });
+ await page.route('**/api/episode/jobs/browser-job-*/result',r=>r.fulfill({json:{
+  mp3:readFileSync('tests/fixtures/spoken.mp3').toString('base64'),voice_provider:'windows_desktop',voices:['David','Zira'],duration_seconds:10,
+  warnings:['This episode is shorter than requested.'],duration_status:'shorter',
+  turns:[{host:'A',text:resumed?'Regenerated discussion.':'The first host introduces the story.'},{host:'B',text:'The second host explains the report.'}],
+  timeline:[{host:'A',text:'Introduction',turn_index:0,start:0,end:.5},{host:'B',text:'Explanation',turn_index:1,start:.5,end:10}]
+ }}));
+ await page.goto('/#studio');
+ await page.getByRole('button',{name:'Find my stories'}).click();
+ await page.locator('.generate-podcast-btn').first().click();
+ await expect(page.getByRole('status').filter({hasText:'Speech chunks 1 / 4'})).toBeVisible();
+ await expect(page.getByRole('status').filter({hasText:'Elapsed 10:02'})).toBeVisible();
+ await expect(page.getByRole('status').filter({hasText:'This step 0:43'})).toBeVisible();
+ const player=page.locator('#podcast-player audio');
+ await expect(player).toHaveCount(1);
+ await page.getByText('Episode transcript',{exact:true}).click();
+ await page.getByLabel('Audio progress slider').fill('1');
+ await expect(page.locator('details p[aria-current="true"]')).toContainText('Host B');
+ const previousSource=await player.getAttribute('src');
+ await page.getByRole('button',{name:'Dispatch home'}).click();
+ await expect(page.locator('.dispatch-landing')).toBeVisible();
+ await page.getByRole('button',{name:'Enter briefing studio'}).click();
+ expect(await player.getAttribute('src')).toBe(previousSource);
+ await expect(page.getByText('Episode transcript',{exact:true})).toBeVisible();
+ await page.locator('.generate-podcast-btn').first().click();
+ await expect(page.getByRole('alert')).toContainText('Speech stopped');
+ expect(await player.getAttribute('src')).toBe(previousSource);
+ await page.getByRole('button',{name:'Retry Generation'}).click();
+ await expect(page.getByText('Regenerated discussion.',{exact:false})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Listen to alternate version 1'})).toBeVisible();
+});
+
+
+test('interactive map and state selector stay in sync without fetching news',async({page})=>{
+ await setup(page);let requests=0;
+ await page.route('**/api/news',r=>{requests++;return r.fulfill({json:news(5)})});
+ await page.goto('/#studio');
+ await expect(page.locator('[data-map-code]')).toHaveCount(36);
+ for(const state of INDIA_OPTIONS.states_uts.filter(s=>s.code)){
+  await expect(page.locator('[data-map-code="'+state.code+'"]')).toHaveAttribute('aria-label','Select '+state.label);
+ }
+ await page.locator('#city-input').fill('old city');
+ await page.locator('[data-map-code="KL"]').click();
+ await expect(page.locator('#state-select')).toHaveValue('KL');
+ await expect(page.locator('#city-input')).toHaveValue('');
+ await expect(page.locator('[data-map-code="KL"]')).toHaveAttribute('aria-pressed','true');
+ await page.locator('#state-select').selectOption('KA');
+ await expect(page.locator('[data-map-code="KA"]')).toHaveAttribute('aria-pressed','true');
+ await page.locator('[data-map-code="TG"]').focus();await page.keyboard.press('Enter');
+ await expect(page.locator('#state-select')).toHaveValue('TG');
+ await page.locator('[data-map-code="DH"]').focus();await page.keyboard.press('Space');
+ await expect(page.locator('#state-select')).toHaveValue('DH');
+ expect(requests).toBe(0);
+ await page.getByRole('button',{name:'Zoom in map'}).click();
+ await expect(page.getByRole('button',{name:'Zoom out map'})).toBeEnabled();
+ await page.getByRole('button',{name:'Reset map view'}).click();
+ await expect(page.getByRole('button',{name:'Zoom out map'})).toBeDisabled();
+ await page.getByRole('button',{name:'All India',exact:true}).click();
+ await expect(page.locator('#state-select')).toHaveValue('');
+ await page.locator('[data-map-code="TN"]').click();
+ await page.getByRole('button',{name:'Find my stories'}).click();
+ await expect.poll(()=>requests).toBe(1);
+ await page.getByRole('button',{name:'New briefing',exact:true}).click();
+ await expect(page.locator('#state-select')).toHaveValue('TN');
+});
+
+test('both themes persist and map remains usable on a narrow screen',async({page})=>{
+ await setup(page);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/#studio');
+ const initial=await page.locator('html').getAttribute('data-theme');
+ await page.getByRole('button',{name:/Switch to .* theme/}).click();
+ const changed=initial==='dark'?'light':'dark';
+ await expect(page.locator('html')).toHaveAttribute('data-theme',changed);
+ await page.reload();await expect(page.locator('html')).toHaveAttribute('data-theme',changed);
+ await page.setViewportSize({width:390,height:844});
+ await expect(page.locator('#india-map')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.getByRole('button',{name:'Choose Lakshadweep',exact:true}).click();
+ await expect(page.locator('#state-select')).toHaveValue('LD');
+ expect(errors).toEqual([]);
 });

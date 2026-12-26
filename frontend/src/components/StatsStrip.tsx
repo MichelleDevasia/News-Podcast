@@ -39,7 +39,7 @@ export const StatsStrip: React.FC<StatsStripProps> = ({
             <div className="stat-card">
               <span className="stat-number">{options.categories.length}</span>
               <span className="stat-label">News Categories</span>
-              <span className="stat-sub">Curated domain genres</span>
+              <span className="stat-sub">Find your kind of story</span>
             </div>
 
             <div className="stat-divider" aria-hidden="true"></div>
@@ -47,23 +47,23 @@ export const StatsStrip: React.FC<StatsStripProps> = ({
             <div className="stat-card">
               <span className="stat-number">{options.states_uts.filter(entry=>entry.type!=='all').length}</span>
               <span className="stat-label">States & Union Territories</span>
-              <span className="stat-sub">All India and regional reporting</span>
+              <span className="stat-sub">One country. Every region.</span>
             </div>
 
             <div className="stat-divider" aria-hidden="true"></div>
 
             <div className="stat-card">
               <span className="stat-number">{options.languages.length}</span>
-              <span className="stat-label">Listening Languages</span>
-              <span className="stat-sub">Multilingual narration</span>
+              <span className="stat-label">Language options</span>
+              <span className="stat-sub">Read in your preferred language</span>
             </div>
 
             <div className="stat-divider" aria-hidden="true"></div>
 
             <div className="stat-card">
               <span className="stat-number">{options.accents.length}</span>
-              <span className="stat-label">Narrator Accents</span>
-              <span className="stat-sub">Dual-host voice modulation</span>
+              <span className="stat-label">English accent options</span>
+              <span className="stat-sub">Voice availability checked in studio</span>
             </div>
           </div>
         )}
