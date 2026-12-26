@@ -1,5 +1,5 @@
 import React from 'react';
-import { Globe3D } from './Globe3D';
+const Globe3D = React.lazy(() => import('./Globe3D').then(module => ({default:module.Globe3D})));
 import type { ArticleItem, MiniArticleItem } from '../types/news';
 import './FeaturedHero.css';
 
@@ -122,7 +122,7 @@ export const FeaturedHero: React.FC<FeaturedHeroProps> = ({
               <span>Global Telemetry & Active Bureau Network</span>
             </div>
 
-            <Globe3D theme={theme} />
+            <React.Suspense fallback={null}><Globe3D theme={theme} /></React.Suspense>
           </div>
         </div>
       </div>

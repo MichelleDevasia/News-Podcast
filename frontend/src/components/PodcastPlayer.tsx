@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import type { ArticleItem, MiniArticleItem } from '../types/news';
 import './PodcastPlayer.css';
+import { useAudioSource } from './useAudioSource';
 
 interface PodcastPlayerProps {
   audioBlob: Blob;
@@ -21,30 +22,20 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
   onBackToNews,
   onNewBriefing,
 }) => {
-  const [audioUrl, setAudioUrl] = useState<string>('');
+  const [playbackError,setPlaybackError] = useState('');
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [volume, setVolume] = useState<number>(1);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  // Manage in-memory Object URL and properly revoke on unmount or change
-  useEffect(() => {
-    const url = URL.createObjectURL(audioBlob);
-    setAudioUrl(url);
-
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [audioBlob]);
+  const {audioRef,downloadRef}=useAudioSource(audioBlob);
 
   const togglePlay = () => {
     if (!audioRef.current) return;
     if (isPlaying) {
       audioRef.current.pause();
     } else {
-      audioRef.current.play().catch((err) => console.error('Audio play failed:', err));
+      audioRef.current.play().catch((err) => setPlaybackError(err instanceof Error ? err.message : 'Playback failed'));
     }
   };
 
@@ -89,10 +80,10 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
     <section id="podcast-player" className="podcast-player-section" aria-label="Podcast Audio Player">
       <div className="player-card">
         {/* Hidden native audio tag */}
-        {audioUrl && (
+        {audioBlob && (
           <audio
             ref={audioRef}
-            src={audioUrl}
+            onError={()=>setPlaybackError("The browser could not play this episode.")}
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
             onEnded={() => setIsPlaying(false)}
@@ -101,6 +92,7 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
           />
         )}
 
+        {playbackError && <p role="alert">{playbackError}</p>}
         {/* Player Header */}
         <div className="player-top-header">
           <div className="player-badge">
@@ -155,6 +147,9 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
             <span className="time-display">{formatTime(duration)}</span>
           </div>
 
+          <label>Speed <select defaultValue="1" onChange={e => {
+            if (audioRef.current) audioRef.current.playbackRate = Number(e.target.value);
+          }}>{[0.75,1,1.25,1.5,2].map(n => <option key={n} value={n}>{n}x</option>)}</select></label>
           {/* Volume Control */}
           <div className="volume-group">
             <span className="vol-icon" aria-hidden="true">🔊</span>
@@ -171,9 +166,9 @@ export const PodcastPlayer: React.FC<PodcastPlayerProps> = ({
           </div>
 
           {/* Download MP3 */}
-          {audioUrl && (
+          {audioBlob && (
             <a
-              href={audioUrl}
+              ref={downloadRef}
               download={`news_podcast_${category.toLowerCase().replace(/\s+/g, '_')}.mp3`}
               className="download-mp3-btn"
               title="Download MP3 file"

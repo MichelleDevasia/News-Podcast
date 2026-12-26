@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import type { NewsResponse } from '../types/news';
 import './NewsSection.css';
 
@@ -15,6 +15,19 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
 }) => {
   const { main_articles, mini_articles, category, country, source, sentiment_summary } = newsData;
 
+  const [speechNotice,setSpeechNotice] = useState('');
+  useEffect(()=>()=>window.speechSynthesis?.cancel(),[newsData]);
+  function listen(text:string) {
+    const speech=window.speechSynthesis;
+    const voice=speech?.getVoices().find(v=>v.localService && v.lang.split('-')[0]===newsData.language);
+    if (!voice) {setSpeechNotice('A local browser voice for this language is unavailable.');return}
+    speech.cancel();
+    const utterance=new SpeechSynthesisUtterance(text);
+    utterance.voice=voice;utterance.lang=voice.lang;
+    utterance.onerror=event=>setSpeechNotice('Article playback: '+event.error);
+    setSpeechNotice('');speech.speak(utterance);
+  }
+  const attribution = newsData.diagnostics?.attributions || [];
   const totalArticles = main_articles.length + mini_articles.length;
 
   if (totalArticles === 0) {
@@ -43,7 +56,7 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
           <div className="section-edition-tag">
             <span>CURATED DISPATCH • {country.toUpperCase()}</span>
             <span className="source-badge-indicator">
-              {source === 'newsdata' ? 'NewsData.io Wire' : 'Google News RSS Wire'}
+              {source === 'mixed' ? 'Multiple news providers' : source === 'gnews' ? 'GNews' : source === 'newsdata' ? 'NewsData.io Wire' : 'Google News RSS Wire'}
             </span>
           </div>
           <h2 className="news-section-title">
@@ -188,6 +201,14 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
         </div>
       )}
 
+      <details><summary>Listen to individual stories and inspect sources</summary>
+        <p role="status">{speechNotice}</p>
+        <button onClick={()=>window.speechSynthesis?.cancel()}>Stop article playback</button>
+        {[...main_articles,...mini_articles].map((article,i)=><section key={i}><h4>{article.title}</h4>
+          <button onClick={()=>listen(article.title+'. '+('summary' in article ? article.summary : ''))}>Listen to story</button>
+          {article.coverage?.map((report,j)=><p key={j}><a href={report.original_url} target="_blank" rel="noreferrer">{report.publisher} ? {report.title}</a>
+            {' ? '+(report.countries.join(', ') || 'Unknown geography')}</p>)}</section>)}</details>
+      {attribution.map(url=><p key={url}>Additional reporting via <a href={url} target="_blank" rel="noreferrer">World News API</a></p>)}
       {/* Bottom CTA */}
       <div className="news-bottom-cta">
         <button
