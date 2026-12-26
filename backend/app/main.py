@@ -3,12 +3,10 @@ FastAPI application for the News Podcast backend.
 Provides endpoints for configuration options, news retrieval & ranking, and podcast audio generation.
 """
 
-import io
 import logging
-import os
 from typing import Dict, List, Any
 
-from dotenv import load_dotenv
+from backend.app.core.settings import settings
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -34,38 +32,28 @@ from backend.app.services.nlp_service import (
     translate_to_target_lang,
     get_news_sentiment,
 )
-from backend.app.services.news_service import (
-    fetch_newsdata,
-    fetch_google_news,
-    filter_and_rank_articles,
-)
 from backend.app.services.audio_service import (
     build_podcast_segments,
     generate_dual_host_audio,
 )
 
-# Load environment variables from .env file if present
-load_dotenv()
-NEWSDATA_API_KEY = os.getenv("NEWSDATA_API_KEY", "").strip()
-
 logger = logging.getLogger(__name__)
 
+from backend.app.core.runtime import lifespan, observe, record
+
 app = FastAPI(
+    lifespan=lifespan,
     title="News Podcast API",
     description="Backend REST API powering personalized news briefs and dual-host podcast audio generation.",
     version="0.1.0"
 )
 
-# Configure CORS for local React development
-ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173"
-]
+app.middleware("http")(observe)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_origins=list(settings.frontend_origins),
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -75,7 +63,7 @@ def get_newsdata_api_key() -> str:
     """
     Returns the NewsData.io API key from environment configuration.
     """
-    return os.getenv("NEWSDATA_API_KEY", "").strip()
+    return settings.newsdata_api_key if settings.newsdata_enabled else ""
 
 
 @app.get("/api/health", tags=["System"])
@@ -138,14 +126,16 @@ def get_news(request: NewsRequest):
     Falls back gracefully to Google News RSS if NewsData.io credentials are unavailable or return empty/error states.
     """
     # 1. Validate Category
-    if request.category not in CUSTOM_CATEGORIES:
+    categories = request.categories or [request.category]
+    if any(c not in CUSTOM_CATEGORIES for c in categories):
         raise HTTPException(
             status_code=422,
             detail=f"Unsupported category '{request.category}'. Must be one of: {list(CUSTOM_CATEGORIES.keys())}"
         )
 
     # 2. Validate Country
-    valid_country_codes = set(COUNTRIES.values())
+    from backend.app.core.constants import ISO_COUNTRY_CODES
+    valid_country_codes = ISO_COUNTRY_CODES | {"worldwide"}
     if request.country not in valid_country_codes:
         raise HTTPException(
             status_code=422,
@@ -153,92 +143,55 @@ def get_news(request: NewsRequest):
         )
 
     # 3. Validate Language
-    valid_lang_codes = set(AUDIO_LANGUAGES.values())
-    if request.language not in valid_lang_codes:
+    import re
+    if not re.fullmatch(r"[a-z]{2}",request.language):
         raise HTTPException(
             status_code=422,
-            detail=f"Unsupported language code '{request.language}'. Must be one of: {list(valid_lang_codes)}"
+            detail=f"Unsupported language code '{request.language}'. Use a two-letter ISO language code."
         )
 
-    raw_articles: List[Dict[str, Any]] = []
-    source_used = "newsdata"
-    api_key = get_newsdata_api_key()
+    from backend.app.news_pipeline.compat import fetch_for_ui
+    raw_articles, diagnostics = fetch_for_ui(request)
+    providers_used = diagnostics["article_providers"]
+    source_used = providers_used[0] if len(providers_used)==1 else "mixed" if providers_used else "unavailable"
+    final_main = [a for a in raw_articles if a["description"]]
+    final_mini = [a for a in raw_articles if not a["description"]]
 
-    # 4. Attempt Primary Fetch (NewsData.io) if API key is configured
-    if api_key:
-        try:
-            data = fetch_newsdata(
-                api_key=api_key,
-                category=request.category,
-                query=request.query,
-                country_code=request.country,
-                max_articles=request.max_articles
-            )
-            raw_articles = data.get("results", [])
-        except Exception as e:
-            logger.warning(f"NewsData.io fetch failed, switching to RSS fallback: {e}")
-            raw_articles = []
-    else:
-        logger.info("NEWSDATA_API_KEY not configured; using Google News RSS fallback.")
-
-    # 5. Filter, Deduplicate, Fallback, and Rank
-    final_main, final_mini, used_fallback = filter_and_rank_articles(
-        raw_articles=raw_articles,
-        category=request.category,
-        country_code=request.country,
-        query=request.query or "",
-        max_articles=request.max_articles,
-        strict_country=request.strict_country,
-        strict_category=request.strict_category,
-        audio_lang_code=request.language
-    )
-
-    if used_fallback or not api_key:
-        source_used = "google_news_rss"
-
-    # 6. Process & Enrich Main Articles (Sentiment, Translation, Formatting)
-    processed_main: List[ArticleItem] = []
-    for art in final_main:
-        title = art.get("title", "No Title Available")
-        description = art.get("description") or ""
-
-        # Calculate sentiment on original text
-        sentiment = get_news_sentiment(title, description)
-
-        # Translate if requested
-        if request.auto_translate and request.language != "en":
-            title = translate_to_target_lang(title, request.language)
-            description = translate_to_target_lang(description, request.language)
-
-        countries_val = art.get("country", [])
-        country_str = ", ".join(countries_val) if isinstance(countries_val, list) else str(countries_val)
-
-        processed_main.append(ArticleItem(
-            title=title,
-            summary=description,
-            link=art.get("link", "#"),
-            country=country_str or request.country,
-            source_id=art.get("source_id", "Unknown Source"),
-            pub_date=art.get("pubDate", "Date not specified"),
-            score=art.get("score", 0.0),
-            sentiment=sentiment
-        ))
-
-    # 7. Process & Enrich Mini Bulletins
-    processed_mini: List[MiniArticleItem] = []
-    for art in final_mini:
-        title = art.get("title", "No Title Available")
-        if request.auto_translate and request.language != "en":
-            title = translate_to_target_lang(title, request.language)
-
-        processed_mini.append(MiniArticleItem(
-            title=title,
-            link=art.get("link", "#"),
-            source_id=art.get("source_id", "Unknown Source"),
-            pub_date=art.get("pubDate", "Date not specified"),
-            score=art.get("score", 0.0),
-            sentiment="Neutral"
-        ))
+    processed_main, processed_mini = [], []
+    failed = 0
+    from backend.app.services.nlp_service import summarize_text_concise
+    for article in sorted(final_main + final_mini,key=lambda a:a["score"],reverse=True):
+        if len(processed_main)+len(processed_mini) >= request.max_articles:
+            break
+        title, body = article["title"], article["description"]
+        sentiment = get_news_sentiment(title,body)
+        summary = summarize_text_concise(title,body,body) if body else ""
+        status_label = "not_requested"
+        if request.auto_translate:
+            try:
+                title = translate_to_target_lang(title,request.language)
+                summary = translate_to_target_lang(summary,request.language)
+                status_label = "language_verified"
+            except ValueError:
+                failed += 1
+                logger.warning("Rejected article translation for %s",request.language)
+                continue
+        fields = dict(title=title,link=article["link"],source_id=article["source_id"],
+            pub_date=article["pubDate"],score=article["score"],sentiment=sentiment,
+            coverage=article["coverage"],translation_status=status_label,
+            enriched_context=article["enriched_context"],context_sources=article["context_sources"])
+        if body:
+            processed_main.append(ArticleItem(**fields,summary=summary,country=", ".join(article["country"]) or "unknown"))
+        else:
+            processed_mini.append(MiniArticleItem(**fields))
+    record("translation_failures",failed)
+    diagnostics["translation_failures"] = failed
+    from collections import Counter
+    diagnostics["selected_by_provider"]=dict(Counter(provider for story in processed_main+processed_mini
+        for provider in {r["provider"] for r in story.coverage}))
+    if not processed_main and not processed_mini:
+        unavailable = failed or not any(v in {"ok","cached"} for v in diagnostics["providers"].values()) or bool({"failed","quota_limited","unauthorized","enrichment_failed"}.intersection(diagnostics["providers"].values()))
+        raise HTTPException(503 if unavailable else 404,detail=dict(message=("The news providers returned no stories matching the selected country, category and dates. Try a wider publication window. "+("Some stories had no verifiable event location. " if diagnostics.get("excluded",{}).get("unverified_geography") else "")+"See provider status for availability."),**diagnostics))
 
     # 8. Compute Sentiment Profile
     all_sentiments = [a.sentiment for a in processed_main] + [a.sentiment for a in processed_mini]
@@ -249,9 +202,10 @@ def get_news(request: NewsRequest):
     )
 
     return NewsResponse(
-        status="success",
+        status="partial" if failed or bool({"failed","quota_limited","unauthorized","enrichment_failed"}.intersection(diagnostics["providers"].values())) else "success",
+        diagnostics=diagnostics,
         source=source_used,
-        category=request.category,
+        category=", ".join(categories),
         country=request.country,
         language=request.language,
         total_main=len(processed_main),
@@ -334,3 +288,17 @@ def generate_podcast(request: PodcastRequest):
             "Cache-Control": "no-cache"
         }
     )
+
+from backend.app.services.episode_service import router as episode_router
+app.include_router(episode_router)
+
+from backend.app.core.readiness import router as readiness_router
+app.include_router(readiness_router)
+
+from backend.app.news_pipeline.models import BriefingRequest
+from backend.app.news_pipeline.orchestrator import run_pipeline
+
+@app.post("/api/briefing/preview", tags=["News"])
+def preview_briefing(request: BriefingRequest):
+    clusters, diagnostics = run_pipeline(request)
+    return {"clusters": clusters, "diagnostics": diagnostics}

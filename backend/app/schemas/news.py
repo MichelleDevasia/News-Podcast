@@ -3,8 +3,8 @@ Pydantic schemas for News and Podcast API endpoints.
 Validates input constraints, supported languages/categories, and formats responses.
 """
 
-from typing import List, Optional, Dict
-from pydantic import BaseModel, Field
+from typing import List, Optional, Dict, Literal
+from pydantic import BaseModel, Field, field_validator
 
 
 # --- Options Models ---
@@ -25,6 +25,23 @@ class OptionsResponse(BaseModel):
 
 # --- News Models ---
 class NewsRequest(BaseModel):
+    @field_validator("country")
+    @classmethod
+    def lowercase_country(cls,value):
+        return value.lower()
+
+    @field_validator("region_keywords")
+    @classmethod
+    def validate_regions(cls, values):
+        if any(not v.strip() or len(v)>100 for v in values):
+            raise ValueError("Region keywords must contain 1-100 characters")
+        return values
+
+    region_keywords: List[str] = Field(default_factory=list, max_length=8)
+    lookback_days: Optional[int] = Field(None, ge=1, le=30)
+    target_minutes: int = Field(7, ge=1, le=30)
+    categories: Optional[List[str]] = Field(None,min_length=1,max_length=24)
+    date_window: Literal['today','24h','7d','30d'] = '7d'
     country: str = Field(
         default="in",
         description="Country code (e.g. 'in', 'us', 'gb', 'worldwide')"
@@ -62,7 +79,13 @@ class NewsRequest(BaseModel):
     )
 
 
-class ArticleItem(BaseModel):
+class Provenance(BaseModel):
+    enriched_context: List[str] = Field(default_factory=list)
+    context_sources: List[dict] = Field(default_factory=list)
+    coverage: List[dict] = Field(default_factory=list)
+    translation_status: str
+
+class ArticleItem(Provenance):
     title: str
     summary: str
     link: str
@@ -73,7 +96,7 @@ class ArticleItem(BaseModel):
     sentiment: str
 
 
-class MiniArticleItem(BaseModel):
+class MiniArticleItem(Provenance):
     title: str
     link: str
     source_id: str
@@ -89,6 +112,7 @@ class SentimentSummary(BaseModel):
 
 
 class NewsResponse(BaseModel):
+    diagnostics: dict
     status: str
     source: str
     category: str
@@ -103,11 +127,13 @@ class NewsResponse(BaseModel):
 
 # --- Podcast Models ---
 class ArticlePayload(BaseModel):
+    enriched_context: List[str] = Field(default_factory=list, max_length=20)
     title: str = Field(..., min_length=1, max_length=500)
     summary: Optional[str] = Field(default="", max_length=2500)
 
 
 class MiniArticlePayload(BaseModel):
+    enriched_context: List[str] = Field(default_factory=list, max_length=20)
     title: str = Field(..., min_length=1, max_length=500)
 
 
