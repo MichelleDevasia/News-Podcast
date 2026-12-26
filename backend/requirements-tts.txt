@@ -1,0 +1,12 @@
+# Isolated benchmark environment: Python 3.10 or 3.11. Never install into system Python.
+# Pin source revisions; constraints avoid upgrading the tested torch/transformers pair.
+torch==2.5.1
+torchaudio==2.5.1
+transformers==4.46.1
+numpy==1.26.4
+sentencepiece==0.2.0
+soundfile==0.12.1
+psutil==6.1.1
+protobuf==5.29.3
+parler-tts @ git+https://github.com/huggingface/parler-tts.git@d108732cd57788ec86bc857d99a6cabd66663d68
+descript-audiotools @ git+https://github.com/descriptinc/audiotools.git@348ebf2034ce24e2a91a553e3171cb00c0c71678

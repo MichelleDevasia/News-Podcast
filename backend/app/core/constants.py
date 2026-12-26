@@ -1,9 +1,9 @@
 """
 Shared domain constants, category mappings, and language configurations.
-Extracted from app.py faithfully without altering weights, keywords, or mappings.
+Category evidence, native-script query seeds and optional geography are declarative.
 """
 
-# List of trusted source patterns to boost in article scoring (+45.0 points)
+# Historical publisher-name scoring hints, not verified credibility ratings
 TRUSTED_SOURCE_SUBSTRINGS = [
     "bbc", "dw", "deutsche welle", "financial times", "nytimes", "new york times",
     "guardian", "al jazeera", "aljazeera", "economist", "mit technology review",
@@ -47,7 +47,7 @@ CUSTOM_CATEGORIES = {
     },
     "Finance & Markets": {
         "api_category": "business",
-        "keywords": ["stock", "market", "finance", "mutual fund", "commodity", "inflation", "central bank", "interest rate", "nifty", "sensex"]
+        "keywords": ["stock", "market", "finance", "mutual fund", "commodity", "inflation", "central bank", "interest rate", "stock exchange", "bond yields"]
     },
     "Economy & Trade": {
         "api_category": "business",
@@ -55,11 +55,11 @@ CUSTOM_CATEGORIES = {
     },
     "Technology & Software": {
         "api_category": "technology",
-        "keywords": ["software", "gadget", "tech", "cybersecurity", "internet", "electronics", "app", "operating system"]
+        "keywords": ["software", "technology", "computing", "AI", "semiconductor", "cybersecurity", "mobile app", "software app", "gadget", "internet", "electronics", "operating system"]
     },
     "Science & Space Exploration": {
         "api_category": "science",
-        "keywords": ["space", "astronomy", "physics", "chemistry", "biology", "research", "nasa", "isro", "science", "mission"]
+        "keywords": ["science", "scientist", "scientists", "research", "study", "laboratory", "space", "spacecraft", "astronomy", "physics", "chemistry", "biology", "discovery", "scientific", "spacex", "starship", "space x"]
     },
     "Health & Medicine": {
         "api_category": "health",
@@ -83,7 +83,7 @@ CUSTOM_CATEGORIES = {
     },
     "Sports & Athletics": {
         "api_category": "sports",
-        "keywords": ["sports", "match", "tournament", "league", "athlete", "player", "championship", "cricket", "football"]
+        "keywords": ["football", "team", "coach", "match", "tournament", "league", "athlete", "championship", "sports", "player", "basketball", "cricket"]
     },
     "Entertainment & Cinema": {
         "api_category": "entertainment",
@@ -111,7 +111,7 @@ CUSTOM_CATEGORIES = {
     },
     "Artificial Intelligence & Automation": {
         "api_category": "technology",
-        "keywords": ["AI", "artificial intelligence", "LLM", "automation", "robot", "chip", "nvidia", "machine learning", "agentic"]
+        "keywords": ["AI", "artificial intelligence", "LLM", "automation", "robot", "chip", "GPU", "machine learning", "agentic"]
     }
 }
 
@@ -147,3 +147,274 @@ ACCENTS = {
     "Canada (English)": "ca",
     "Australia (English)": "com.au"
 }
+
+
+# Optional region vocabulary. Every alias resolves to the entire canonical group.
+REGION_ALIASES = {
+    "kerala": ("kerala","keralam","malayalam","mollywood","kochi",
+               "thiruvananthapuram","trivandrum","kozhikode","thrissur"),
+}
+# Optional translated seeds can be added per category without changing provider code.
+# No English keyword fallback is used for a non-English discovery request.
+for _name in ("Entertainment & Cinema", "Pop Culture & Celebrity"):
+    CUSTOM_CATEGORIES[_name].update({
+        "targeted_keywords": ["BO","box office","starrer","shoot","teaser","trailer"],
+        "noise_phrases": ["sunblock film","tint film","window film","plastic film","thin film","protective film","solar film"],
+        "excluded_headline_terms": ["rape","murder","assault","motor vehicle rules","high court","supreme court","arrest","arrested","court case"],
+        "excluded_domains": ["livelaw.in"],
+        "required_entity_terms": ["actor","actress","filmmaker","director","singer","musician","box office","movie","cinema","OTT","trailer","teaser"],
+        "ambiguous_keywords": ["release","film","films","series","shoot"],
+    })
+CUSTOM_CATEGORIES["Entertainment & Cinema"]["keywords"] += [
+    "movies","films","box office","trailer","teaser","actress","director",
+    "theatre","series","BO","starrer","shoot"
+]
+
+# ISO alpha-2 discovery codes. UI presets remain the existing COUNTRIES list.
+ISO_COUNTRY_CODES = set("""
+ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz
+ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr
+ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp
+ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt
+mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw
+sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug
+um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw
+""".split())
+
+# Sports-only headlines should not qualify for another genre on query provenance alone.
+ATHLETICS_TERMS = ("transfer portal","football","basketball","safety","coach","roster",
+                   "season","game","score","draft","quarterback","varsity")
+for _name,_config in CUSTOM_CATEGORIES.items():
+    if _name not in {"General","Sports & Athletics"}:
+        _config["athletics_noise_terms"] = ATHLETICS_TERMS
+
+WORLD_NEWS_CATEGORY_MAP = {
+    "General":None, "Politics & Governance":"politics","Crime & Public Safety":"other",
+    "Legal & Judiciary":"politics","Defense & National Security":"other",
+    "International & World News":"other","Business & Corporate":"business",
+    "Finance & Markets":"business","Economy & Trade":"business","Technology & Software":"technology",
+    "Science & Space Exploration":"science","Health & Medicine":"health","Education & Careers":"education",
+    "Environment & Climate Change":"environment","Weather & Natural Disasters":"environment",
+    "Infrastructure & Real Estate":"business","Sports & Athletics":"sports",
+    "Entertainment & Cinema":"entertainment","Pop Culture & Celebrity":"culture",
+    "Lifestyle & Wellness":"lifestyle","Travel & Tourism":"travel","Food & Culinary Arts":"lifestyle",
+    "Human Interest & Profiles":"culture","Artificial Intelligence & Automation":"technology",
+}
+
+# Put the broadest cinema discovery terms inside the shared eight-term query budget.
+CUSTOM_CATEGORIES["Entertainment & Cinema"]["keywords"] = list(dict.fromkeys([
+    "cinema","movie","film","box office","trailer","actor","OTT","music",
+    *CUSTOM_CATEGORIES["Entertainment & Cinema"]["keywords"]
+]))
+
+CUSTOM_CATEGORIES["Crime & Public Safety"]["keywords"] += ["arrested","assault","charged","charges"]
+
+# Subject-country evidence, independent of source location and API country filters.
+# Optional data vocabulary; this is not a complete geographical entity resolver.
+COUNTRY_SUBJECT_ALIASES = {
+    "jp":("Japan","Japanese","Tokyo","Osaka","Kyoto"),
+    "cn":("China","Chinese","Beijing","Shanghai"),
+    "it":("Italy","Italian","Rome","Milan"),
+    "kz":("Kazakhstan","Kazakh","Astana","Almaty"),
+    "ru":("Russia","Russian","Moscow","Saint Petersburg"),
+    "ua":("Ukraine","Ukrainian","Kyiv"),
+    "kr":("South Korea","Seoul"),
+    "kp":("North Korea","Pyongyang"),
+    "de":("Germany","German","Deutschland","Berlin"),
+    "fr":("France","French","Paris"),
+    "gb":("United Kingdom","British","Britain","London"),
+    "ca":("Canada","Canadian","Ottawa","Toronto"),
+    "au":("Australia","Australian","Canberra","Sydney"),
+    "es":("Spain","Spanish","Madrid","Barcelona"),
+    "pt":("Portugal","Portuguese","Lisbon"),
+    "nl":("Netherlands","Dutch","Amsterdam"),
+    "be":("Belgium","Belgian","Brussels"),
+    "ch":("Switzerland","Swiss","Bern"),
+    "at":("Austria","Austrian","Vienna"),
+    "pl":("Poland","Polish","Warsaw"),
+    "se":("Sweden","Swedish","Stockholm"),
+    "no":("Norway","Norwegian","Oslo"),
+    "fi":("Finland","Finnish","Helsinki"),
+    "dk":("Denmark","Danish","Copenhagen"),
+    "gr":("Greece","Greek","Athens"),
+    "tr":("Turkey","Turkiye","Turkish","Ankara"),
+    "in":("India","Indian","New Delhi"),
+    "pk":("Pakistan","Pakistani","Islamabad"),
+    "bd":("Bangladesh","Bangladeshi","Dhaka"),
+    "lk":("Sri Lanka","Sri Lankan","Colombo"),
+    "np":("Nepal","Nepali","Kathmandu"),
+    "id":("Indonesia","Indonesian","Jakarta"),
+    "my":("Malaysia","Malaysian","Kuala Lumpur"),
+    "th":("Thailand","Thai","Bangkok"),
+    "vn":("Vietnam","Vietnamese","Hanoi"),
+    "ph":("Philippines","Filipino","Manila"),
+    "sg":("Singapore","Singaporean"),
+    "ae":("United Arab Emirates","UAE","Emirati","Abu Dhabi","Dubai"),
+    "sa":("Saudi Arabia","Saudi","Riyadh"),
+    "qa":("Qatar","Qatari","Doha"),
+    "ir":("Iran","Iranian","Tehran"),
+    "iq":("Iraq","Iraqi","Baghdad"),
+    "il":("Israel","Israeli","Tel Aviv"),
+    "ps":("Palestine","Palestinian"),
+    "eg":("Egypt","Egyptian","Cairo"),
+    "za":("South Africa","South African","Pretoria"),
+    "ng":("Nigeria","Nigerian","Abuja"),
+    "ke":("Kenya","Kenyan","Nairobi"),
+    "br":("Brazil","Brazilian","Brasilia"),
+    "ar":("Argentina","Argentine","Buenos Aires"),
+    "mx":("Mexico","Mexican","Mexico City"),
+    "cl":("Chile","Chilean","Santiago"),
+    "co":("Colombia","Colombian","Bogota"),
+    "pe":("Peru","Peruvian","Lima"),
+    "nz":("New Zealand","New Zealander","Wellington"),
+    "us":("United States","U.S.","USA","Washington DC"),
+}
+SYNDICATION_PATH_SEGMENTS = {"partners","syndicated","syndication","wire","wire-service"}
+HUMAN_INTEREST_TERMS = ("pet","puppy","kitten","police dog","police cat","cute animal")
+CUSTOM_CATEGORIES["Politics & Governance"]["keywords"] += ["government","legislation","law"]
+CUSTOM_CATEGORIES["Human Interest & Profiles"]["allow_human_interest"] = True
+
+
+# Subject evidence vocabulary, distinct from provider location.
+COUNTRY_GEOGRAPHY = {
+    "in": 'India|Delhi|New Delhi|Mumbai|Bengaluru|Bangalore|Chennai|Kolkata|Hyderabad|Pune|Kochi|Andhra Pradesh|Arunachal Pradesh|Assam|Bihar|Chhattisgarh|Goa|Gujarat|Haryana|Himachal Pradesh|Jharkhand|Karnataka|Kerala|Madhya Pradesh|Maharashtra|Manipur|Meghalaya|Mizoram|Nagaland|Odisha|Rajasthan|Sikkim|Tamil Nadu|Telangana|Tripura|Uttar Pradesh|Uttarakhand|West Bengal|Chandigarh|Ladakh|Lakshadweep|Puducherry|Andaman and Nicobar Islands|Dadra and Nagar Haveli|Daman and Diu|Indian Punjab|Indian-administered Kashmir'+"|Keralam|Indian Parliament|Lok Sabha|Rajya Sabha|Thiruvananthapuram|Trivandrum|Kozhikode|Thrissur|Mollywood|Malayalam cinema", "us": "United States|U.S.|USA|U.S. Citizens|New York City|NYC|Los Angeles|Chicago|Boston|Philadelphia|San Francisco|Seattle|Las Vegas|Orlando|Arlington Heights|Michigan City|Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|West Virginia|Wisconsin|Wyoming",
+    "gb": "United Kingdom|Britain|London", "ca": "Canada|Ottawa|Toronto",
+    "au": "Australia|Canberra|Sydney", "de": "Germany|Deutschland|Berlin",
+    "fr": "France|Paris", "jp": "Japan|Tokyo", "sg": "Singapore",
+    "ae": "United Arab Emirates|UAE|Dubai|Abu Dhabi"
+}
+for _code,_aliases in COUNTRY_SUBJECT_ALIASES.items():
+    COUNTRY_GEOGRAPHY[_code]="|".join(dict.fromkeys(term for term in [*COUNTRY_GEOGRAPHY.get(_code,"").split("|"),*_aliases] if term))
+
+
+CATEGORY_EVIDENCE_CHARS = 300
+GOOGLE_WORLDWIDE_EDITION = "gb"
+CUSTOM_CATEGORIES["General"]["match_all"] = True
+CUSTOM_CATEGORIES["General"]["newsdata_default_category"] = "top"
+CUSTOM_CATEGORIES["Science & Space Exploration"]["allowed_ambiguous_keywords"] = ["space", "mission"]
+CUSTOM_CATEGORIES["Sports & Athletics"]["allowed_ambiguous_keywords"] = ["match"]
+CUSTOM_CATEGORIES["Weather & Natural Disasters"]["keywords"] += ["flooding", "storms", "floods"]
+CLUSTER_IGNORED_REGION_TERMS = ("kerala", "malayalam")
+GNEWS_CATEGORY_MAP = {"Business & Corporate":"business", "Technology & Software":"technology", "Sports & Athletics":"sports", "Health & Medicine":"health", "Science & Space Exploration":"science"}
+COUNTRY_SCOPED_PROVIDERS = {"google_rss", "currents", "world_news", "exa", "newscatcher"}
+
+
+# Small native-script discovery vocabularies. These are query/matching seeds,
+# not translation models or proof of end-to-end multilingual output quality.
+CATEGORY_NATIVE_SEEDS = {
+    "Politics & Governance": ("രാഷ്ട്രീയം തിരഞ്ഞെടുപ്പ്", "அரசியல் தேர்தல்", "राजनीति चुनाव", "ರಾಜಕೀಯ ಚುನಾವಣೆ"),
+    "Crime & Public Safety": ("കുറ്റകൃത്യം കൊലപാതകം", "குற்றம் கொலை", "अपराध हत्या", "ಅಪರಾಧ ಕೊಲೆ"),
+    "Legal & Judiciary": ("കോടതി വിധി", "நீதிமன்றம் தீர்ப்பு", "अदालत न्यायालय", "ನ್ಯಾಯಾಲಯ ತೀರ್ಪು"),
+    "Defense & National Security": ("സൈന്യം പ്രതിരോധം", "ராணுவம் பாதுகாப்பு", "सेना रक्षा", "ಸೇನೆ ರಕ್ಷಣೆ"),
+    "International & World News": ("നയതന്ത്രം അന്താരാഷ്ട്ര", "சர்வதேசம் இராஜதந்திரம்", "अंतरराष्ट्रीय कूटनीति", "ಅಂತರರಾಷ್ಟ್ರೀಯ ರಾಜತಾಂತ್ರಿಕತೆ"),
+    "Business & Corporate": ("വാണിജ്യം കമ്പനി", "வணிகம் நிறுவனம்", "व्यापार कंपनी", "ವ್ಯಾಪಾರ ಕಂಪನಿ"),
+    "Finance & Markets": ("ധനകാര്യം ഓഹരി", "நிதி பங்குச்சந்தை", "वित्त शेयर", "ಹಣಕಾಸು ಷೇರು"),
+    "Economy & Trade": ("സമ്പദ്‌വ്യവസ്ഥ വ്യാപാരം", "பொருளாதாரம் வர்த்தகம்", "अर्थव्यवस्था वाणिज्य", "ಆರ್ಥಿಕತೆ ವಾಣಿಜ್ಯ"),
+    "Technology & Software": ("സാങ്കേതികവിദ്യ സോഫ്റ്റ്‌വെയർ", "தொழில்நுட்பம் மென்பொருள்", "प्रौद्योगिकी सॉफ्टवेयर", "ತಂತ್ರಜ್ಞಾನ ತಂತ್ರಾಂಶ"),
+    "Science & Space Exploration": ("ശാസ്ത്രം ഗവേഷണം", "அறிவியல் ஆராய்ச்சி", "विज्ञान अनुसंधान", "ವಿಜ್ಞಾನ ಸಂಶೋಧನೆ"),
+    "Health & Medicine": ("ആരോഗ്യം ചികിത്സ", "சுகாதாரம் மருத்துவம்", "स्वास्थ्य चिकित्सा", "ಆರೋಗ್ಯ ಚಿಕಿತ್ಸೆ"),
+    "Education & Careers": ("വിദ്യാഭ്യാസം പരീക്ഷ", "கல்வி தேர்வு", "शिक्षा परीक्षा", "ಶಿಕ್ಷಣ ಪರೀಕ್ಷೆ"),
+    "Environment & Climate Change": ("പരിസ്ഥിതി മലിനീകരണം", "சுற்றுச்சூழல் மாசுபாடு", "पर्यावरण प्रदूषण", "ಪರಿಸರ ಮಾಲಿನ್ಯ"),
+    "Weather & Natural Disasters": ("കാലാവസ്ഥ വെള്ളപ്പൊക്കം", "வானிலை வெள்ளம்", "मौसम बाढ़", "ಹವಾಮಾನ ಪ್ರವಾಹ"),
+    "Infrastructure & Real Estate": ("നിർമ്മാണം അടിസ്ഥാനസൗകര്യം", "கட்டுமானம் உள்கட்டமைப்பு", "निर्माण अवसंरचना", "ನಿರ್ಮಾಣ ಮೂಲಸೌಕರ್ಯ"),
+    "Sports & Athletics": ("കായികം ഫുട്ബോൾ", "விளையாட்டு கால்பந்து", "खेल फुटबॉल", "ಕ್ರೀಡೆ ಫುಟ್ಬಾಲ್"),
+    "Entertainment & Cinema": ("സിനിമ ചലച്ചിത്രം", "சினிமா திரைப்படம்", "सिनेमा फिल्म", "ಸಿನಿಮಾ ಚಲನಚಿತ್ರ"),
+    "Pop Culture & Celebrity": ("താരം സെലിബ്രിറ്റി", "பிரபலம் நட்சத்திரம்", "सेलिब्रिटी मशहूर", "ಸೆಲೆಬ್ರಿಟಿ ಪ್ರಸಿದ್ಧ"),
+    "Lifestyle & Wellness": ("ജീവിതശൈലി പോഷകാഹാരം", "வாழ்க்கைமுறை ஊட்டச்சத்து", "जीवनशैली पोषण", "ಜೀವನಶೈಲಿ ಪೋಷಣೆ"),
+    "Travel & Tourism": ("വിനോദസഞ്ചാരം യാത്ര", "சுற்றுலா பயணம்", "पर्यटन यात्रा", "ಪ್ರವಾಸೋದ್ಯಮ ಪ್ರವಾಸ"),
+    "Food & Culinary Arts": ("ഭക്ഷണം പാചകം", "உணவு சமையல்", "भोजन पाककला", "ಆಹಾರ ಅಡುಗೆ"),
+    "Human Interest & Profiles": ("സമൂഹം അനുസ്മരണം", "சமூகம் அஞ்சலி", "समुदाय श्रद्धांजलि", "ಸಮುದಾಯ ಶ್ರದ್ಧಾಂಜಲಿ"),
+    "Artificial Intelligence & Automation": ("യന്ത്രപഠനം ഓട്ടോമേഷൻ", "இயந்திரக்கற்றல் தானியக்கம்", "स्वचालन रोबोट", "ಯಂತ್ರಕಲಿಕೆ ಸ್ವಯಂಚಾಲನೆ"),
+}
+for _name, _translations in CATEGORY_NATIVE_SEEDS.items():
+    CUSTOM_CATEGORIES[_name]["translated_keywords"] = {
+        language: terms.split() for language, terms in zip(("ml", "ta", "hi", "kn"), _translations)
+    }
+
+
+# Discovery is deliberately compact. Matching has a separate, broader vocabulary.
+CATEGORY_MATCH_EXPANSIONS = {
+    "General": [],
+    "Politics & Governance": ["opposition", "lawmaker", "lawmakers", "senator", "senators", "cabinet", "budget", "referendum", "legislation", "coalition", "party", "parties", "ballot", "voter", "voters", "legislature", "governments"],
+    "Crime & Public Safety": ["criminal", "suspect", "suspects", "fraud", "homicide", "kidnapping", "burglary", "shooting", "sentenced", "convicted", "prosecution", "prosecutor", "victim", "victims", "investigators", "trafficking"],
+    "Legal & Judiciary": ["courts", "ruling", "appeal", "appeals", "litigation", "justice", "judges", "judgment", "judgement", "tribunal", "attorney", "lawyer", "prosecutor", "prosecution", "statute", "injunction"],
+    "Defense & National Security": ["armed forces", "soldier", "soldiers", "troops", "missile", "missiles", "air force", "naval", "defence", "ceasefire", "combat", "battalion", "submarine", "military personnel", "drone strike"],
+    "International & World News": ["diplomatic", "ambassador", "embassy", "bilateral", "sanctions", "peace talks", "international relations", "cross-border", "multilateral", "humanitarian", "treaties"],
+    "Business & Corporate": ["companies", "business", "businesses", "executive", "executives", "investment", "investor", "investors", "profits", "bankruptcy", "layoffs", "funding", "retailer", "manufacturer", "shareholder"],
+    "Finance & Markets": ["stocks", "equity", "equities", "shares", "bonds", "bond", "securities", "trading", "dividend", "currency", "banking", "yields", "portfolio", "commodities", "exchange rate", "stock exchange"],
+    "Economy & Trade": ["economic", "economist", "economists", "recession", "employment", "unemployment", "wages", "inflation", "tariffs", "supply chain", "trade deficit", "trade surplus", "productivity", "manufacturing"],
+    "Technology & Software": ["chip", "chips", "chipmaker", "chipmakers", "data breach", "cyberattack", "cyberattacks", "autonomous", "robotics", "robotaxi", "robotaxis", "cybercab", "fab", "cloud", "server", "servers", "hardware", "startup", "device", "devices", "semiconductors", "encryption", "computers", "data center", "data centre", "self-driving", "driverless"],
+    "Science & Space Exploration": ["astronomer", "astronomers", "galaxy", "galaxies", "planet", "planets", "telescope", "telescopes", "quantum", "genome", "species", "fossil", "fossils", "climate model", "scientists", "studies", "researchers", "experiment", "experiments", "laboratories", "spaceflight", "satellite", "satellites"],
+    "Health & Medicine": ["medical", "hospital", "hospitals", "patient", "patients", "cancer", "therapy", "treatment", "clinical trial", "clinical trials", "diagnosis", "surgeon", "public health", "outbreak", "vaccination", "pharmaceutical"],
+    "Education & Careers": ["schools", "universities", "students", "teacher", "teachers", "scholarship", "scholarships", "examination", "classroom", "graduate", "graduates", "recruitment", "vocational", "apprenticeship", "tuition"],
+    "Environment & Climate Change": ["emissions", "biodiversity", "ecosystem", "ecosystems", "deforestation", "renewable", "renewables", "sustainability", "habitat", "habitats", "endangered", "greenhouse gas", "decarbonization", "decarbonisation"],
+    "Weather & Natural Disasters": ["flooding", "floods", "storms", "rainfall", "snowstorm", "hurricane", "typhoon", "tornado", "tsunami", "wildfire", "wildfires", "drought", "heatwave", "landslide", "blizzard", "meteorological", "severe weather"],
+    "Infrastructure & Real Estate": ["housing", "homes", "mortgage", "rent", "rents", "railway", "railroad", "bridge", "bridges", "roads", "urban planning", "zoning", "commercial property", "public transport", "redevelopment"],
+    "Sports & Athletics": ["athletes", "players", "coaches", "teams", "basketball", "tennis", "rugby", "hockey", "baseball", "golf", "swimming", "medal", "medals", "fixtures", "playoffs", "final", "finals", "trophy", "race", "racing"],
+    "Entertainment & Cinema": ["actresses", "actors", "filmmaker", "filmmakers", "screenplay", "premiere", "streaming", "album", "albums", "concert", "concerts", "singer", "singers", "comedy", "musical", "cinematic", "documentary", "film festival"],
+    "Pop Culture & Celebrity": ["celebrities", "red carpet", "fandom", "pop star", "pop stars", "influencers", "fashion show", "entertainment", "singer", "singers", "actor", "actress", "showbusiness"],
+    "Lifestyle & Wellness": ["exercise", "meditation", "sleep", "wellbeing", "well-being", "self-care", "mindfulness", "work-life balance", "healthy eating", "stress management", "personal care"],
+    "Travel & Tourism": ["tourist", "tourists", "traveller", "travelers", "travellers", "airport", "airline", "airlines", "cruise", "holiday", "holidays", "sightseeing", "hospitality", "visa", "visas", "backpacking"],
+    "Food & Culinary Arts": ["recipes", "chefs", "restaurants", "baking", "bakery", "ingredient", "ingredients", "menu", "menus", "gastronomy", "farm", "farming", "harvest", "catering", "food safety"],
+    "Human Interest & Profiles": ["volunteer", "volunteers", "charity", "charities", "humanitarian", "biography", "memoir", "survivor", "survivors", "neighbourhood", "neighborhood", "community service", "inspiration"],
+    "Artificial Intelligence & Automation": ["generative AI", "neural network", "neural networks", "chatbot", "chatbots", "robotics", "robots", "autonomous", "deep learning", "language model", "language models", "computer vision", "robotaxi", "automated"],
+}
+for _name, _config in CUSTOM_CATEGORIES.items():
+    _config["query_seeds"] = [] if _config.get("match_all") else list(dict.fromkeys(_config["keywords"]))[:8]
+    _config["match_keywords"] = list(dict.fromkeys([*_config["keywords"], *CATEGORY_MATCH_EXPANSIONS[_name]]))
+    _config["translated_query_seeds"] = {
+        lang: list(terms[:8]) for lang, terms in _config.get("translated_keywords", {}).items()
+    }
+    _config["translated_match_keywords"] = {
+        lang: list(terms) for lang, terms in _config.get("translated_keywords", {}).items()
+    }
+# Mask only the ambiguous phrase. Independent, genuine topic evidence can still pass.
+CUSTOM_CATEGORIES["Politics & Governance"]["noise_phrases"] = [
+    "birthday party", "birthday parties", "dinner party", "dinner parties",
+    "watch party", "watch parties", "garden party", "garden parties", "house party", "house parties",
+]
+CUSTOM_CATEGORIES["Science & Space Exploration"]["noise_phrases"] = [
+    "science fiction", "science-fiction", "sci-fi", "sci fi", "film festival", "film festivals",
+]
+for _name in ("Entertainment & Cinema", "Pop Culture & Celebrity"):
+    CUSTOM_CATEGORIES[_name]["entertainment_guard"] = True
+
+# Event concepts are shared across genres/countries. They are matching data,
+# never provider query seeds or country/topic branches in the clusterer.
+EVENT_CONCEPTS = {
+    "legislation": ("bill", "bills", "law", "laws", "legislation", "legislative", "statute", "measure"),
+    "marriage": ("marriage", "marriages", "marry", "married", "marrying", "wedding", "spouse"),
+    "legal_identity": ("personhood", "legal person", "legal personality", "legal identity"),
+    "artificial_intelligence": ("AI", "artificial intelligence", "chatbot", "chatbots"),
+    "military_personnel": ("soldier", "soldiers", "troop", "troops", "serviceman", "servicewoman", "military personnel"),
+    "death": ("death", "deaths", "died", "dead", "fatal", "fatalities", "killed"),
+    "reporting": ("report", "reports", "reporting", "reported", "disclosure", "disclose", "disclosed", "concealment", "cover-up", "coverup"),
+    "failure": ("failure", "failures", "failed", "failing", "mishandled", "mishandling"),
+    "election": ("election", "elections", "ballot", "vote", "voting", "poll"),
+    "acquisition": ("acquisition", "acquires", "acquire", "buys", "takeover", "merger"),
+    "earnings": ("earnings", "profit", "profits", "revenue", "quarterly results"),
+    "funding": ("funding", "investment", "invests", "grant", "grants", "financing"),
+    "launch": ("launch", "launches", "launched", "unveils", "debut", "introduces", "release", "releases"),
+    "manufacturing": ("factory", "manufacturing", "fab", "plant", "production"),
+    "semiconductor": ("semiconductor", "semiconductors", "chip", "chips", "chipmaker"),
+    "breach": ("data breach", "cyberattack", "cyberattacks", "hacked", "ransomware"),
+    "trial": ("trial", "lawsuit", "litigation", "court case", "verdict", "ruling"),
+    "arrest": ("arrest", "arrested", "arrests", "detained", "charged"),
+    "research": ("research", "researchers", "study", "studies", "experiment", "scientists"),
+    "discovery": ("discovery", "discovers", "discovered", "breakthrough", "findings"),
+    "spaceflight": ("spaceflight", "spacecraft", "rocket", "orbital", "orbit", "satellite"),
+    "disease": ("disease", "infection", "outbreak", "epidemic", "pandemic"),
+    "treatment": ("treatment", "therapy", "vaccine", "clinical trial", "medicine"),
+    "weather": ("storm", "storms", "hurricane", "cyclone", "typhoon", "severe weather"),
+    "flood": ("flood", "floods", "flooding", "inundation"),
+    "evacuation": ("evacuate", "evacuated", "evacuation", "displaced"),
+    "competition": ("match", "tournament", "championship", "final", "finals", "playoff"),
+    "victory": ("win", "wins", "won", "victory", "defeats", "beats"),
+    "cinema": ("movie", "film", "cinema", "box office"),
+    "award": ("award", "awards", "prize", "medal", "honour", "honor"),
+    "education": ("school", "schools", "university", "student", "students", "education"),
+    "travel": ("airport", "airline", "flight", "tourism", "travel"),
+    "construction": ("construction", "building", "bridge", "housing", "infrastructure"),
+}
+
+EVENT_GENERIC_SUBJECTS = set("bill bills law laws science research study government minister police court company companies party space report reporting failure soldier soldiers death weather storm film movie technology sports parliament state city officials legislation lawmakers".split())
