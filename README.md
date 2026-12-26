@@ -2,11 +2,15 @@
 
 Personal news discovery and multilingual podcast generation, running on Windows with React + Vite and Python + FastAPI. Guest listening and downloads require no account, database or Supabase setup.
 
-## Current milestone
+## Current news and podcast workflow
 
-Phase 1 removes accounts/admin and the duplicate Streamlit application, centralizes settings and prepares local speech evaluation. News discovery and the existing episode/player workflow remain available. Natural local two-host speech, accurate duration, richer location discovery and background jobs belong to later phases.
+The active news application is India-only: All India, 28 states and 8 union territories, with shared React/API/CLI filters and transparent progressive-fill labels. Discovery uses the configured unified provider pipeline, not a UI-only legacy fallback.
 
-The transitional episode endpoint still uses external Google-backed gTTS (or optional Windows US-English desktop voices). Translation uses Google through deep-translator. These paths require no project API key but are **not offline** and are not the final two-distinct-voice solution. NewsData is disabled by default; Google News RSS is the default discovery source.
+Conversation mode uses local Ollama/Gemma and two distinct installed voices. It now supports background generation progress, validated source references, retry checkpoints, speaker-labelled transcript timing, measured MP3 duration and preservation of the previous episode during regeneration. The existing player and explicit article-narration mode remain.
+
+**Current speech limitation:** this computer has two working US-English Windows desktop voices. Neural Indic Parler-TTS access/setup is blocked, so full Malayalam, Tamil, Hindi and Kannada audio is not yet verified. Other accents are not silently substituted. Duration choices are 5/10/15/20/30 minutes; actual duration is measured and short episodes are labelled honestly.
+
+See [two-host podcast architecture, setup and limitations](docs/TWO_HOST_PODCAST.md). The existing neural benchmark instructions below remain applicable; access approval and listening review must precede claims of multilingual quality.
 
 ## Start on Windows
 
@@ -37,17 +41,17 @@ Defaults work without a `.env`. To customize them, copy `.env.example` to the ro
 | `OLLAMA_TIMEOUT_SECONDS` | 1200 seconds per model request. |
 | `NEWSDATA_ENABLED`, `NEWSDATA_API_KEY` | Disabled by default; a key alone does not enable requests. Enable only for an approved free account. |
 | `FRONTEND_ORIGINS` | localhost and 127.0.0.1 on port 5173; comma-separated HTTP(S) origins. |
-| `LOCAL_TTS_MODEL`, `LOCAL_TTS_REVISION` | Indic Parler-TTS and `main`; benchmark reports record the resolved commit for subsequent pinning. Not integrated into episode synthesis yet. |
+| `LOCAL_TTS_MODEL`, `LOCAL_TTS_REVISION` | Indic Parler-TTS and `main`; benchmark reports record the resolved commit for subsequent pinning. Local neural worker integrated; access, dependencies and listening review are still required. |
 | `LOCAL_TTS_DEVICE`, `LOCAL_TTS_PYTHON` | CPU; defaults to `.venv-tts/Scripts/python.exe`. |
-| `ARTIFACT_DIRECTORY`, `ARTIFACT_RETENTION_HOURS` | `data`, 24 hours. Storage policy reserved for the later job system; automatic retention is not implemented in Phase 1. |
-| `WINDOWS_US_VOICES` | false; transitional path requiring two installed en-US voices. |
+| `ARTIFACT_DIRECTORY`, `ARTIFACT_RETENTION_HOURS` | `data`, 24 hours. Background episode jobs expire automatically; CLI smoke artifacts are separate local files. |
+| `WINDOWS_US_VOICES` | false; controls legacy narration. Conversation auto-selects the installed US pair when that accent is requested. |
 
 Frontend configuration contains only optional `VITE_API_ORIGIN` (default empty, using the proxy). Vite reads `frontend/.env` at startup/build time. No credential belongs in a `VITE_` variable.
 
 ## Health and readiness
 
 - `/api/health`: process health, independent of provider availability.
-- `/api/readiness`: read-only checks for Ollama/model, FFmpeg, FFprobe, isolated speech packages and local model files. It never loads a model, downloads weights or synthesizes audio. `ready=false` is expected until the local speech dependencies and model files are present. `local_tts_integrated=false` explicitly distinguishes availability from the future integration.
+- `/api/readiness`: read-only checks for Ollama/model, FFmpeg, FFprobe, isolated speech packages and local model files. It never loads a model, downloads weights or synthesizes audio. Readiness can pass through the installed US-English desktop pair. Per-language/accent capability and quality flags remain separate; `local_tts_integrated=true` means the adapter exists, not that multilingual voices passed review.
 - `/docs`: existing FastAPI routes. Account, profile, library and admin routes are retired.
 
 ## Speech feasibility gate
@@ -74,7 +78,7 @@ This repeatedly synthesizes new turns until at least five minutes of audio has b
 ## Verification
 
 ```powershell
-python -B -m unittest discover -s backend/tests
+python scripts/run_unit_tests.py
 npm.cmd --prefix frontend run build
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend test

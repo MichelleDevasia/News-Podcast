@@ -29,3 +29,26 @@
 - Never inspect, print, log or expose API keys, tokens, request headers or .env contents. Use fixture credentials and public diagnostic allowlists.
 - Use genuinely free solutions and existing dependencies. No automatic upgrades, paid APIs or quota bypass.
 - Do not run Git commands. The user commits manually in Antigravity. Preserve unrelated work and user data.
+
+## Approved two-host podcast implementation
+
+- The user authorized changes to Ollama dialogue and local speech generation for the podcast plan. Preserve the India news pipeline and selected source order/context.
+- Conversation source references are mandatory structured fields. Validate source coverage, speaker alternation, target language, repetition and unsupported figures before synthesis. These safeguards are not independent fact verification.
+- Use two genuinely distinct installed voices. Never silently substitute English, an unsupported accent, or a speed-shifted copy of the same voice. Publish explicit per-language/accent readiness and quality limitations.
+- Preserve exact synthesis text, ordered validated chunks, measured MP3 duration and speaker-labelled transcript timing. Never truncate or pad audio to pretend a duration was achieved.
+- Keep generation jobs single-capacity, opaque-ID accessed, retryable from validated checkpoints and automatically expired. Failed regeneration preserves the prior successful browser episode.
+- Test real Ollama and installed speech separately from mocked regressions. Access-gated models, unsupported accents and untested multilingual speech remain explicitly blocked.
+
+## Approved frontend visual refresh
+
+- The user authorized a modern India-map frontend redesign with dark/light themes. Preserve existing news filtering, selected-story handoff and audio controls; do not change generation logic as part of styling.
+- Map geometry contains canonical registry codes only. Read state/UT names, capitals and selectable options from /api/options; map clicks and the original state selector must share selection state.
+- Selecting a map region must not fetch providers until the user submits or explicitly navigates a news category. Label animated network connections as illustrative, never live provider coverage.
+- Keep the map offline and free, with visible source attribution and the CC BY 4.0 license notice. Support keyboard selection, small-territory shortcuts and reduced-motion preferences.
+
+## Dispatch introduction and navigation
+
+- Dispatch is the current public brand. Keep its header mark, browser title and local SVG favicon consistent.
+- The root view is a compact introduction; /#studio opens the existing briefing application. Preserve mounted studio state and pending jobs across introduction/studio navigation, browser back and forward.
+- Provide a visible keyboard-accessible studio entry button in addition to deliberate left-swipe entry. Preserve vertical scrolling, reduced-motion preferences and zero provider retrieval on introduction interaction.
+- Channel names in the introduction are an informational media showcase, not partners or guaranteed ingestion sources. Do not imply affiliation or live coverage.
