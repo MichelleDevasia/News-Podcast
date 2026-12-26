@@ -217,10 +217,10 @@ class PipelineTests(unittest.TestCase):
         import requests
         with patch("backend.app.services.episode_service.requests.post",side_effect=requests.ConnectionError()) as model:
             with self.assertRaises(HTTPException):
-                create_script([{"title":"Kerala film festival","enriched_context":["The festival opens on Monday."]}],"en",7)
+                create_script([{"title":"Kerala film festival","enriched_context":["The festival opens on Monday."]}],"en",10)
             messages=model.call_args.kwargs["json"]["messages"]
             self.assertIn("Monday",messages[1]["content"])
-            self.assertIn("980",messages[0]["content"])
+            self.assertIn("126",messages[0]["content"])
 
     def test_region_and_entertainment_vocabulary(self):
         from backend.app.news_pipeline.orchestrator import eligible

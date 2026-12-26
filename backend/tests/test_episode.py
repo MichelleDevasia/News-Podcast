@@ -23,25 +23,28 @@ class EpisodeTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/episode',json={**self.payload,"mode":"narration"}).status_code,503)
 
     @patch.object(ep.requests,"post")
-    def test_invalid_model(self,post):
+    @patch.object(ep,"select_provider",return_value=('test', ['First','Second']))
+    def test_invalid_model(self,voices,post):
         post.return_value.json.return_value={"done":False}
         self.assertEqual(self.client.post('/api/episode',json=self.payload).status_code,502)
 
-    @patch.object(ep,"generate_dual_host_audio")
+    @patch.object(ep,"select_provider",return_value=('test',['First','Second']))
+    @patch.object(ep,"render_episode")
     @patch.object(ep.requests,"post")
-    def test_valid_conversation(self,post,tts):
+    @patch.object(ep,"create_script")
+    def test_valid_conversation(self,script,post,tts,voices):
         import json
         turns=[dict(host=host,text=text,sources=[0]) for host,text in zip("ABAB",[
             "Welcome to our transport briefing. What is changing for passengers?",
             "Transport operators have announced an extra morning service.",
             "When will passengers be able to use the extra service?",
             "It begins on Monday. That concludes our morning briefing."])]
-        post.return_value.json.return_value={"done":True,"message":{"content":json.dumps({"turns":turns})}}
-        tts.return_value=io.BytesIO(Path('frontend/tests/fixtures/spoken.mp3').read_bytes())
+        script.return_value=[ep.Turn.model_validate(t) for t in turns]
+        tts.return_value=dict(path=Path('frontend/tests/fixtures/spoken.mp3'),voice_provider='test',voices=['First','Second'],duration_seconds=3,timeline=[])
         r=self.client.post('/api/episode',json={**self.payload,"accent":"co.in"})
         self.assertEqual(r.status_code,200,r.text[:300]);self.assertEqual(r.json()['turns'],turns)
         self.assertEqual(tts.call_args.args[2],'co.in')
-        self.assertEqual([s[1] for s in tts.call_args.args[0]],[0,1,0,1])
+        self.assertEqual([turn.host for turn in tts.call_args.args[0]],list('ABAB'))
 
 class RemovedAccountRoutesTests(unittest.TestCase):
     def test_account_routes_are_not_registered(self):
