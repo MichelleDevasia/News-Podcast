@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { LandingPage } from './components/LandingPage';
 import { Masthead } from './components/Masthead';
 import { CategoryNav } from './components/CategoryNav';
 import { FeaturedHero } from './components/FeaturedHero';
@@ -8,9 +9,9 @@ import { PodcastPlayer } from './components/PodcastPlayer';
 import { PipelineStatus } from './components/PipelineStatus';
 import { episodeRequest, storyCards, hasProviderFailures } from './services/pipeline';
 import { StatsStrip } from './components/StatsStrip';
-import { getOptions, getHealth, fetchNews, generatePodcastAudio, ApiError } from './services/api';
+import { getOptions, getHealth, fetchNews, generatePodcastAudio, getSpeechCapabilities, ApiError } from './services/api';
 import type { OptionsResponse } from './types/options';
-import type { NewsRequest, NewsResponse, PipelineMeta } from './types/news';
+import type { NewsRequest, NewsResponse, PipelineMeta, EpisodeProgress, EpisodeResult, EpisodeTurn, SpeechCapabilities } from './types/news';
 import './App.css';
 
 function getInitialTheme(): 'dark' | 'light' {
@@ -25,6 +26,14 @@ function getInitialTheme(): 'dark' | 'light' {
 }
 
 function App() {
+  const [studioPage,setStudioPage]=useState(()=>Boolean(window.location.hash && window.location.hash!=='#home'));
+  useEffect(()=>{
+    const sync=()=>setStudioPage(Boolean(window.location.hash&&window.location.hash!=='#home'));
+    window.addEventListener('hashchange',sync);
+    return ()=>window.removeEventListener('hashchange',sync);
+  },[]);
+  const enterStudio=()=>{window.location.hash='studio';setStudioPage(true);window.scrollTo({top:0,behavior:'instant'});};
+  const enterIntroduction=()=>{window.location.hash='';setStudioPage(false);window.scrollTo({top:0,behavior:'instant'});};
   const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
   const [options, setOptions] = useState<OptionsResponse | null>(null);
   const [loadingOptions, setLoadingOptions] = useState<boolean>(true);
@@ -34,6 +43,7 @@ function App() {
   // Briefing form & News state
   const [selectedCategory, setSelectedCategory] = useState<string>('General');
   const [showStudio, setShowStudio] = useState<boolean>(false);
+  const [selectedState,setSelectedState] = useState('');
   const [loadingNews, setLoadingNews] = useState<boolean>(false);
   const [newsError, setNewsError] = useState<string | null>(null);
   const [newsData, setNewsData] = useState<NewsResponse | null>(null);
@@ -47,8 +57,21 @@ function App() {
 
   const [mode,setMode] = useState<"conversation"|"narration">("conversation");
   const [targetMinutes,setTargetMinutes] = useState(5);
-  const [previous,setPrevious] = useState<{audio:Blob;turns:{host:string;text:string}[]}[]>([]);
-  const [turns,setTurns] = useState<{host:string;text:string}[]>([]);
+  const [previous,setPrevious] = useState<EpisodeResult[]>([]);
+  const [turns,setTurns] = useState<EpisodeTurn[]>([]);
+  const [episodeInfo,setEpisodeInfo] = useState<EpisodeResult|null>(null);
+  const [episodeProgress,setEpisodeProgress] = useState<EpisodeProgress|null>(null);
+  const [spokenTime,setSpokenTime] = useState(0);
+  const retryJob = useRef<string|undefined>(undefined);
+  const episodeController=useRef<AbortController|null>(null);
+  useEffect(()=>()=>episodeController.current?.abort(),[]);
+  const [speech,setSpeech] = useState<SpeechCapabilities|null>(null);
+  const [speechError,setSpeechError] = useState('');
+  useEffect(()=>{
+    let current=true;
+    getSpeechCapabilities().then(value=>{if(current)setSpeech(value)}).catch(()=>{if(current)setSpeechError('Speech readiness could not be checked. Generation will report any unavailable voices.');});
+    return ()=>{current=false};
+  },[]);
   const [selectedAccent,setSelectedAccent] = useState('com');
   const newsController = useRef<AbortController|null>(null);
   const versionRef = useRef(0);
@@ -107,6 +130,9 @@ function App() {
       categories: [category],
       country: 'IN',
       category: category,
+      state:selectedState,
+      city_keyword:selectedState===currentRequest?.state?currentRequest?.city_keyword??'':'',
+      region_keywords:selectedState===currentRequest?.state?currentRequest?.region_keywords??[]:[],
       max_articles: currentRequest?.max_articles ?? 5,
       language: currentRequest?.language ?? 'en',
       strict_country: true,
@@ -132,6 +158,8 @@ function App() {
     const controller = new AbortController();
     newsController.current = controller;
     const version = ++versionRef.current;
+    episodeController.current?.abort();
+    setSelectedState(request.state??'');
     setSelectedAccent(accent);
     setTargetMinutes(request.target_minutes ?? minutes);
     setNewsData(null);
@@ -144,6 +172,7 @@ function App() {
     setSelectedCategory(request.category);
     setPrevious([]);
     setAudioBlob(null); // Reset existing audio when new news is fetched
+    setEpisodeInfo(null);setEpisodeProgress(null);setTurns([]);retryJob.current=undefined;
 
     try {
       const result = await fetchNews(request, controller.signal);
@@ -175,34 +204,44 @@ function App() {
     const version = versionRef.current;
     setLoadingPodcast(true);
     setPodcastError(null);
+    setEpisodeProgress({job_id:"",state:"running",stage:"preparing",message:"Preparing the selected news conversation"});
 
+    episodeController.current=new AbortController();
     const podcastReq = episodeRequest(newsData,currentRequest,selectedAccent,targetMinutes,mode);
 
     try {
-      const episode = await generatePodcastAudio(podcastReq);
+      const episode = await generatePodcastAudio(podcastReq,status=>{
+        if(version===versionRef.current)setEpisodeProgress(status);
+      },retryJob.current,episodeController.current.signal);
       if (version !== versionRef.current) return;
-      if(audioBlob) setPrevious(items=>[...items,{audio:audioBlob,turns}]);
+      if(episodeInfo) setPrevious(items=>[...items,episodeInfo]);
       setAudioBlob(episode.audio);
       setTurns(episode.turns);
+      setEpisodeInfo(episode);setSpokenTime(0);retryJob.current=undefined;
       setTimeout(() => {
         playerRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 150);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to generate podcast audio';
-      if (version === versionRef.current) setPodcastError(msg);
+      if (version === versionRef.current) {
+        setPodcastError(msg);retryJob.current=err instanceof ApiError?err.jobId:undefined;
+      }
     } finally {
       if (version === versionRef.current) setLoadingPodcast(false);
     }
   };
 
   return (
-    <div className="page-wrapper">
+    <>
+    <LandingPage hidden={studioPage} theme={theme} onToggleTheme={toggleTheme} onEnter={enterStudio} />
+    <div className="page-wrapper" hidden={!studioPage} aria-label="Dispatch briefing studio">
       {/* Newspaper Masthead */}
       <Masthead
         theme={theme}
         onToggleTheme={toggleTheme}
         apiConnected={apiConnected}
-        onNavigateHome={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        onNavigateHome={enterIntroduction}
+        onOpenBriefingStudio={handleOpenStudio}
       />
 
       {/* Horizontal News Category Navigation */}
@@ -220,6 +259,10 @@ function App() {
         miniArticles={[]}
         selectedCategory={selectedCategory}
         onOpenBriefingStudio={handleOpenStudio}
+        states={options?.states_uts??[]}
+        selectedState={selectedState}
+        onSelectState={code=>{if(options?.states_uts.some(entry=>entry.code===code)){setSelectedState(code);if(newsData)setShowStudio(true)}}}
+        loading={loadingNews}
       />
 
       {/* Live Configuration Statistics Strip */}
@@ -231,16 +274,17 @@ function App() {
       />
 
       {/* Briefing Studio / Preferences Form */}
-      {(showStudio || !newsData) && (
-        <div ref={studioRef}>
+      <div ref={studioRef} hidden={!showStudio&&!!newsData}>
           <BriefingForm
             options={options}
             loading={loadingNews}
             onFetchNews={handleFetchNews}
-            onClose={() => setShowStudio(false)}
+            onClose={newsData?()=>setShowStudio(false):undefined}
+            selectedState={selectedState}
+            onStateChange={setSelectedState}
+            request={currentRequest}
           />
         </div>
-      )}
 
       {/* Error Banner for News Retrieval */}
       {newsError && (
@@ -279,11 +323,18 @@ function App() {
       )}
 
       <PipelineStatus meta={pipelineMeta} onRetry={currentRequest&&!newsError?()=>handleFetchNews(currentRequest):undefined} />
+      {loadingPodcast&&episodeProgress&&<p className="episode-progress-line" role="status">{episodeProgress.message}
+        {typeof episodeProgress.elapsed_seconds==='number'&&<> | Elapsed {Math.floor(episodeProgress.elapsed_seconds/60)}:{String(Math.floor(episodeProgress.elapsed_seconds%60)).padStart(2,'0')}</>}
+        {typeof episodeProgress.stage_elapsed_seconds==='number'&&<> | This step {Math.floor(episodeProgress.stage_elapsed_seconds/60)}:{String(Math.floor(episodeProgress.stage_elapsed_seconds%60)).padStart(2,'0')}</>}
+      </p>}
 
       {/* News Results Section */}
       {newsData && (
-        <div ref={resultsRef}>
-          <label>Episode format <select value={mode} disabled={loadingPodcast} onChange={e=>setMode(e.target.value as typeof mode)}>
+        <div ref={resultsRef} className="results-area">
+          {mode==='conversation'&&<p role="note">{speech ? speech.languages[currentRequest?.language??'en']?.available
+            ?`Local speech available${speech.neural_available?' (neural voices; listening review required)':' (two Windows US-English desktop voices; select United States accent)'}.`
+            :'Two local voices are not installed for the selected language. Complete the neural TTS setup before generation.' :speechError||'Checking local speech readiness...'}</p>}
+          <label className="episode-format">Episode format <select value={mode} disabled={loadingPodcast} onChange={e=>setMode(e.target.value as typeof mode)}>
             <option value="conversation">AI conversation (local Ollama)</option><option value="narration">Article narration (length follows stories)</option>
           </select></label>
           <NewsSection
@@ -296,13 +347,18 @@ function App() {
 
       {/* Dedicated Podcast Audio Player & Included Stories */}
       {audioBlob && newsData && (
-        <div ref={playerRef}>
+        <div ref={playerRef} className="episode-area">
           {previous.map((entry,index)=><span key={index}><button onClick={()=>{
-            if(!audioBlob)return;
-            setPrevious(items=>items.map((item,i)=>i===index?{audio:audioBlob,turns}:item));
-            setAudioBlob(entry.audio);setTurns(entry.turns);
+            if(!episodeInfo)return;
+            setPrevious(items=>items.map((item,i)=>i===index?episodeInfo:item));
+            setAudioBlob(entry.audio);setTurns(entry.turns);setEpisodeInfo(entry);setSpokenTime(0);
           }}>Listen to alternate version {index+1}</button><button onClick={()=>setPrevious(items=>items.filter((_,i)=>i!==index))}>Delete version {index+1}</button></span>)}
-          <details><summary>Episode transcript</summary>{turns.map((turn,i) => <p key={i}><b>Host {turn.host}</b> {turn.text}</p>)}</details>
+          {episodeInfo&&<p>Speech: {episodeInfo.voice_provider} · {episodeInfo.voices.join(' / ')}{episodeInfo.duration_seconds>0?` · ${(episodeInfo.duration_seconds/60).toFixed(1)} minutes`:''}</p>}
+          {episodeInfo?.warnings.map((warning,index)=><p key={index} role="note">{warning}</p>)}
+          <details className="episode-transcript"><summary>Episode transcript</summary>{turns.map((turn,i) => {
+            const active=episodeInfo?.timeline.some(chunk=>chunk.turn_index===i&&spokenTime>=chunk.start&&spokenTime<chunk.end);
+            return <p key={i} aria-current={active?'true':undefined}><b>Host {turn.host}</b> {active?<mark>{turn.text}</mark>:turn.text}</p>;
+          })}</details>
           <PodcastPlayer
             audioBlob={audioBlob}
             category={newsData.category}
@@ -311,67 +367,53 @@ function App() {
             miniArticles={newsData.mini_articles}
             onBackToNews={() => resultsRef.current?.scrollIntoView({ behavior: 'smooth' })}
             onNewBriefing={handleOpenStudio}
+            onTimeUpdate={setSpokenTime}
           />
         </div>
       )}
 
       {/* Informative "How It Works" Section */}
-      <section className="preview-section" aria-label="How News Podcast Works">
+      <section id="how-it-works" className="preview-section" aria-label="How Dispatch Works">
         <div className="preview-container">
           <div className="section-header">
             <span className="section-label">EDITORIAL WORKFLOW</span>
-            <h2 className="section-title">From Global Reporting to Conversational Audio</h2>
+            <h2 className="section-title">From your region to your headphones.</h2>
             <p className="section-desc">
-              How our data science and audio pipeline curates and synthesizes personalized briefings.
+              A little less noise. A little more of what matters to you.
             </p>
           </div>
 
           <div className="steps-grid">
             <div className="step-card">
               <div className="step-num">01</div>
-              <h3 className="step-title">Multi-Source Wire Retrieval</h3>
+              <h3 className="step-title">Choose your place</h3>
               <p className="step-text">
-                Indian reporting retrieved across states and union territories through the shared provider pipeline.
+                Start with All India or select a state, union territory or city. Your map and filters always stay connected.
               </p>
             </div>
 
             <div className="step-card">
               <div className="step-num">02</div>
-              <h3 className="step-title">NLP Scoring & Deduplication</h3>
+              <h3 className="step-title">Find your focus</h3>
               <p className="step-text">
-                Jaccard headline similarity and sentiment scoring rank the most critical reporting without repetitive duplicates.
+                Choose your topics and time window. Related reports are grouped, with original sources and broader matches clearly labelled.
               </p>
             </div>
 
             <div className="step-card">
               <div className="step-num">03</div>
-              <h3 className="step-title">Dual-Host Audio Synthesis</h3>
+              <h3 className="step-title">Listen in conversation</h3>
               <p className="step-text">
-                Conversational script generation with alternating narrator accents and multilingual gTTS translation.
+                Create a two-host discussion, follow the transcript and download your MP3. Available voices are checked before generation.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Newspaper Footer */}
-      <footer className="footer-container" role="contentinfo">
-        <div className="footer-content">
-          <div className="footer-brand">
-            <span className="footer-icon">🎙️</span>
-            <span>News Podcast</span>
-            <span className="footer-divider">•</span>
-            <span className="footer-tagline">The world, in your words.</span>
-          </div>
-
-          <div className="footer-meta">
-            <span>FastAPI Backend (Port 8001)</span>
-            <span className="footer-divider">•</span>
-            <span>React + TypeScript + Three.js</span>
-          </div>
-        </div>
-      </footer>
+      <footer className="footer-container"><div className="footer-content"><div className="footer-brand"><span>Dispatch.</span><span className="footer-divider"/><span className="footer-tagline">Made for the places you call home.</span></div><div className="footer-meta"><span>India edition</span><a href="#india-map">Explore the map</a><a href="#briefing-studio" onClick={handleOpenStudio}>Build a briefing</a></div></div></footer>
     </div>
+    </>
   );
 }
 
