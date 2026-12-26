@@ -43,7 +43,7 @@ class TestConstants(unittest.TestCase):
         self.assertIn("bbc", TRUSTED_SOURCE_SUBSTRINGS)
         self.assertIn("General", CUSTOM_CATEGORIES)
         self.assertIn("Politics & Governance", CUSTOM_CATEGORIES)
-        self.assertIn("India (in)", COUNTRIES)
+        self.assertIn("India", COUNTRIES)
         self.assertEqual(AUDIO_LANGUAGES["Malayalam"], "ml")
         self.assertEqual(ACCENTS["United Kingdom (English)"], "co.uk")
 

@@ -26,8 +26,8 @@ class UniversalCategoryTests(unittest.TestCase):
         QUOTAS.clear()
 
     def test_country_category_region_matrix(self):
-        """528 cases, each exercising five mocked HTTP provider requests."""
-        self.assertEqual(len(COUNTRIES), 11)
+        """India/category cases, each exercising five mocked HTTP provider requests."""
+        self.assertEqual(len(COUNTRIES), 1)
         self.assertEqual(len(CUSTOM_CATEGORIES), 24)
         for country in COUNTRIES.values():
             for region in ([], ["UnlistedCity"]):
@@ -100,7 +100,7 @@ class UniversalCategoryTests(unittest.TestCase):
                     if r.country=="worldwide":
                         self.assertNotIn(field,params)
                     else:
-                        self.assertEqual(params[field],r.country if name=="world_news" else expected)
+                        self.assertEqual(params[field],r.country.lower() if name=="world_news" else expected)
                     if name=="newscatcher":
                         self.assertEqual(http.call_args.args[1],"https://api.newscatcherapi.com/news-api/search")
                         self.assertEqual(kwargs["headers"],{"x-api-key":"fixture"})
@@ -143,26 +143,26 @@ class UniversalCategoryTests(unittest.TestCase):
 
     def test_science_weather_long_body_and_all_entry_points(self):
         body="Holiday forecasts and beach conditions. "*180+"research"
-        request=BriefingRequest(country="au",region_keywords=["Sydney"],category="science")
-        a=article(request,"Sydney Christmas storm brings flooding",body,provider="newscatcher")
+        request=BriefingRequest(country="IN",region_keywords=["Chennai"],category="science")
+        a=article(request,"Chennai Christmas storm brings flooding",body,provider="newscatcher")
         for category,expected in (("science",False),("Weather & Natural Disasters",True),("General",True)):
             r=request.model_copy(update={"category":BriefingRequest(category=category).category})
-            a=article(r,"Sydney Christmas storm brings flooding",body,provider="newscatcher")
+            a=article(r,"Chennai Christmas storm brings flooding",body,provider="newscatcher")
             self.assertEqual(bool(eligible([a],r,{})),expected)
             row={"title":a.title,"description":body,"link":a.url,
                  "pubDate":a.published_at.isoformat(),"provider":"newscatcher",
-                 "scope_country":"au","requested_regions":["Sydney"],"category_scoped":True}
-            self.assertEqual(bool(select_stories([row],r.topics(),"au","","7d",datetime.now(timezone.utc),{})),expected)
+                 "scope_country":"IN","requested_regions":["Chennai"],"category_scoped":True}
+            self.assertEqual(bool(select_stories([row],r.topics(),"IN","","7d",datetime.now(timezone.utc),{})),expected)
         for title in [
             "How farming waste and fungi could help build habitats in outer space",
             "Watch 9News Latest Stories - Season 2026 - Space X enters the space history books",
             "Why SpaceX's historic Starship double catch changes space travel"]:
             self.assertEqual(len(eligible([article(request,title,provider="google_rss")],request,{})),1,title)
         self.assertFalse(category_matches(request,"spaceman spacecrafts","Spaceman spacecrafts",""))
-        self.assertNotIn("isro",discovery_query(request).lower())
+        self.assertIn("isro",discovery_query(request).lower())
 
     def test_arc_grants_scoped_and_conflict_diagnostics(self):
-        r=BriefingRequest(country="au",region_keywords=["Sydney"],category="science")
+        r=BriefingRequest(country="IN",region_keywords=["Chennai"],category="science")
         title="Early career scientists awarded more than $6 million in ARC grants"
         a=article(r,title,provider="exa")
         result=eligible([a],r,{})
@@ -172,7 +172,7 @@ class UniversalCategoryTests(unittest.TestCase):
         bad=article(r,"China scientists awarded research grants",provider="exa")
         self.assertEqual(eligible([bad],r,reasons,samples),[])
         self.assertEqual(samples["conflicting_geography"][0]["conflicting_place"],["China"])
-        good=article(r,"Sydney scientists collaborate with China on research",provider="exa")
+        good=article(r,"Chennai scientists collaborate with China on research",provider="exa")
         self.assertEqual(len(eligible([good],r,{})),1)
         for word in ["Arcadia","grants","Frenchman","Indianapolis","Romero"]:
             for place in ["AR","CA","France","India","Rome"]:
@@ -192,7 +192,7 @@ class UniversalCategoryTests(unittest.TestCase):
 
     def test_tavily_date_flag_is_visible_in_safe_request_diagnostics(self):
         from backend.app.news_pipeline.cluster_rank import cluster_rank
-        r=BriefingRequest(country="au",category="science",lookback_days=2)
+        r=BriefingRequest(country="IN",category="science",lookback_days=2)
         cluster=cluster_rank([article(r,"Australia scientists study fungi in space")],r)[0]
         response=Mock(status_code=200,headers={},text="")
         response.json.return_value={"results":[]}

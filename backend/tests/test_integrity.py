@@ -84,7 +84,9 @@ class IntegrityTests(unittest.TestCase):
         result=TestClient(app).post("/api/news",json={"language":"hi"})
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.json()["status"],"partial")
-        self.assertEqual(result.json()["total_main"],1)
+        self.assertEqual(result.json()["total_main"],2)
+        self.assertEqual(result.json()["stories"][0]["translation_status"],"failed")
+        self.assertEqual(result.json()["stories"][0]["title"],reports[0]["title"])
         self.assertEqual(result.json()["diagnostics"]["translation_failures"],1)
 
 class IndianCrimeRegression(unittest.TestCase):

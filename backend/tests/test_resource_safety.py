@@ -18,7 +18,7 @@ class ResourceSafetyTests(unittest.TestCase):
     def setUp(self):
         QUOTAS.clear()
         world_module._WORLD_NEXT_REQUEST=0
-        self.request=BriefingRequest(country="jp",category="politics",num_stories=5,lookback_days=2)
+        self.request=BriefingRequest(country="IN",category="politics",num_stories=5,lookback_days=2)
 
     def discovery(self,rows):
         provider=Mock()
@@ -33,7 +33,7 @@ class ResourceSafetyTests(unittest.TestCase):
         return response
 
     def test_rich_discovery_skips_all_enrichment_at_600(self):
-        rows=[article(self.request,"Japan enacts new law",body="A"*600,provider="newscatcher")]
+        rows=[article(self.request,"India enacts new law",body="A"*600,provider="newscatcher")]
         tavily=Tavily({"TAVILY_API_KEY":"fixture"})
         world=WorldNews({"WORLD_NEWS_API_KEY":"fixture"});world.quota.remaining=49
         with patch.object(tavily,"enrich") as tv,patch.object(world,"enrich") as wn:
@@ -44,9 +44,9 @@ class ResourceSafetyTests(unittest.TestCase):
         self.assertEqual(diag["extract_attempts"],0)
 
     def test_extract_cap_and_minimum_balance(self):
-        titles=["Japan enacts law on parliamentary seats","Japanese minister unveils election policy",
-                "Tokyo parliament debates trade tariffs","Japanese government approves budget",
-                "Japan assembly reviews constitutional reform"]
+        titles=["India enacts law on parliamentary seats","Indian minister unveils election policy",
+                "Delhi parliament debates trade tariffs","Indian government approves budget",
+                "India assembly reviews constitutional reform"]
         rows=[article(self.request,title,provider="newscatcher") for title in titles]
         for i,row in enumerate(rows):
             row.url="https://japan.example/"+str(i)
@@ -89,13 +89,13 @@ class ResourceSafetyTests(unittest.TestCase):
     def test_empty_world_top_news_falls_back_once(self,http):
         http.side_effect=[self.response({"top_news":[]}),self.response({"news":[]})]
         provider=WorldNews({"WORLD_NEWS_API_KEY":"fixture"})
-        self.assertEqual(provider.fetch(self.request),[])
+        self.assertEqual(provider.fetch(self.request.model_copy(update={"category":"General","categories":[]})),[])
         self.assertEqual(http.call_count,2)
         self.assertEqual(http.call_args.args[1],"https://api.worldnewsapi.com/search-news")
         params=http.call_args.kwargs["params"]
-        self.assertEqual(params["source-country"],"jp")
+        self.assertEqual(params["source-country"],"in")
         self.assertEqual(params["language"],"en")
-        self.assertEqual(params["categories"],"politics")
+        self.assertNotIn("categories",params)
         self.assertIn("earliest-publish-date",params)
 
     def test_subject_country_and_syndication(self):
@@ -106,8 +106,8 @@ class ResourceSafetyTests(unittest.TestCase):
             candidate=article(self.request,title,body,provider="newscatcher")
             candidate.url="https://jen.jiji.com/partners/kazinform/story"
             self.assertEqual(eligible([candidate],self.request,{}),[],title)
-        for title in ["Japan enacts law for largest postwar cut in lower house seats",
-                      "Japanese government announces election policy"]:
+        for title in ["India enacts law for largest postwar cut in lower house seats",
+                      "Indian government announces election policy"]:
             candidate=article(self.request,title,provider="newscatcher")
             self.assertEqual(len(eligible([candidate],self.request,{})),1)
         # A foreign-wire path is not sufficient evidence even when no country can be inferred.
@@ -134,17 +134,17 @@ class ResourceSafetyTests(unittest.TestCase):
 
     @patch("backend.app.news_pipeline.providers.base.requests.request")
     def test_tavily_general_week_clean_query(self,http):
-        candidate=article(self.request,"Japan enacts law - Jiji Press",provider="newscatcher")
+        candidate=article(self.request,"India enacts law - Jiji Press",provider="newscatcher")
         candidate.source_name="Jiji Press"
         candidate.source_domain="jiji.com"
         cluster=cluster_rank([candidate],self.request)[0]
         http.return_value=self.response({"results":[]})
         Tavily({"TAVILY_API_KEY":"fixture"}).enrich(self.request,cluster)
         body=http.call_args.kwargs["json"]
-        self.assertEqual(body["query"],"Japan enacts law")
+        self.assertEqual(body["query"],"India enacts law")
         self.assertEqual(body["time_range"],"week")
         self.assertEqual(body["topic"],"general")
-        self.assertEqual(body["country"],"japan")
+        self.assertEqual(body["country"],"india")
 
     def test_unknown_publisher_domain_stem_suffix(self):
         from datetime import datetime,timezone
@@ -159,10 +159,10 @@ class ResourceSafetyTests(unittest.TestCase):
         from datetime import datetime,timedelta,timezone
         for lookback,age in [(2,4),(10,9)]:
             with self.subTest(lookback=lookback):
-                request=BriefingRequest(country="gb",region_keywords=["London"],category="business",
+                request=BriefingRequest(country="IN",region_keywords=["Mumbai"],category="business",
                                          num_stories=1,lookback_days=lookback)
-                title="London Meridian announces acquisition"
-                fresh=article(request,title,"Meridian announces a London acquisition.",provider="newscatcher")
+                title="Mumbai Meridian announces acquisition"
+                fresh=article(request,title,"Meridian announces a Mumbai acquisition.",provider="newscatcher")
                 now=datetime.now(timezone.utc)
                 window=max(lookback,7)
                 context_rows=[

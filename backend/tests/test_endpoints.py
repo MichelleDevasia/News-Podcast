@@ -51,8 +51,8 @@ class TestEndpoints(unittest.TestCase):
 
         # Check country list format
         country_codes = [c["code"] for c in data["countries"]]
-        self.assertIn("in", country_codes)
-        self.assertIn("us", country_codes)
+        self.assertIn("IN", country_codes)
+        self.assertEqual(country_codes,["IN"])
 
         # Check languages
         lang_codes = [l["code"] for l in data["languages"]]
@@ -103,7 +103,7 @@ class TestEndpoints(unittest.TestCase):
         }
         response = self.client.post("/api/news", json=payload)
         self.assertEqual(response.status_code, 422)
-        self.assertIn("Unsupported country code", response.json()["detail"])
+        self.assertIn("India-only briefing", str(response.json()["detail"]))
 
     def test_news_endpoint_invalid_language(self):
         payload = {
@@ -114,7 +114,7 @@ class TestEndpoints(unittest.TestCase):
         }
         response = self.client.post("/api/news", json=payload)
         self.assertEqual(response.status_code, 422)
-        self.assertIn("Unsupported language code", response.json()["detail"])
+        self.assertIn("Unsupported language code", str(response.json()["detail"]))
 
     @patch("backend.app.news_pipeline.compat.fetch_for_ui")
     def test_news_endpoint_upstream_failure(self,pipeline):

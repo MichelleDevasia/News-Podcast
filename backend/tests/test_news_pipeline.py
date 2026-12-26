@@ -83,7 +83,7 @@ class PipelineTests(unittest.TestCase):
         http.return_value=self.response({"top_news":[{"id":"event1","news":[row()]}]})
         http.return_value.headers={"X-API-Quota-Left":"1"}
         provider=WorldNews({"WORLD_NEWS_API_KEY":"fixture"})
-        articles=provider.fetch(self.request.model_copy(update={"region_keywords":[]}))
+        articles=provider.fetch(self.request.model_copy(update={"region_keywords":[],"state":"","category":"General","categories":[]}))
         self.assertEqual(articles[0].external_cluster_id,"event1")
         self.assertEqual(provider.quota.remaining,1)
         cluster=cluster_rank(articles,self.request)[0]
@@ -187,7 +187,7 @@ class PipelineTests(unittest.TestCase):
     def test_legacy_defaults_and_soft_region(self,unused):
         self.assertFalse(any(p.legacy for p in build_providers({})))
         self.assertTrue(any(p.name=="google_rss" for p in build_providers({})))
-        self.assertTrue(any(p.name=="gnews" for p in build_providers({"ENABLE_LEGACY_GNEWS":"true"})))
+        self.assertFalse(any(p.name=="gnews" for p in build_providers({"ENABLE_LEGACY_GNEWS":"true"})))
         article=normalize(row(title="India film awards",description="Indian cinema awards announced.",scope_country="in",queried_topics=self.request.topics(),queried_regions=["Kerala"],queried_query="",queried_language="en"),"exa")
         self.assertEqual(len(eligible([article],self.request,{})),1)
         article.provider="currents"
@@ -204,8 +204,8 @@ class PipelineTests(unittest.TestCase):
         http.return_value=self.response({"news":[]})
         with patch.object(legacy,"fetch",return_value=[normalize(row(),"gnews")]) as fallback:
             winners,_=run_pipeline(self.request,providers=[primary,legacy],enrichers=[],env={},use_cache=False)
-            fallback.assert_called_once()
-            self.assertEqual(len(winners),1)
+            fallback.assert_not_called()
+            self.assertEqual(len(winners),0)
         http.return_value=self.response({"news":[row(),row(title="Kerala film awards announced",url="https://another.example/awards")]})
         with patch.object(legacy,"fetch") as fallback:
             run_pipeline(self.request,providers=[primary,legacy],enrichers=[],env={},use_cache=False)
@@ -288,7 +288,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(provider.fetch(self.request)),1)
         self.assertEqual(http.call_args.args[1],"https://api.worldnewsapi.com/search-news")
         params=http.call_args.kwargs["params"]
-        self.assertIn("malayalam",params["text"])
+        self.assertIn("kerala",params["text"])
         self.assertLessEqual(len(params["text"]),100)
         self.assertIn("earliest-publish-date",params)
 

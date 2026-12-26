@@ -38,7 +38,7 @@ class CategoryPolishTests(unittest.TestCase):
                 ("Chipmaker opens a new fab",True),
                 ("Autonomous robotics devices link cloud servers",True),
                 ("A birthday party with homemade cake",False),
-                ("Texas Tech football transfer portal opens",False)],
+                ("Karnataka Tech football transfer portal opens",False)],
             "Politics & Governance": [
                 ("Opposition party seeks referendum",True),
                 ("Senator joins cabinet coalition",True),
@@ -102,9 +102,9 @@ class CategoryPolishTests(unittest.TestCase):
 class EventPolishTests(unittest.TestCase):
     def bill_reports(self):
         titles=[
-            "Texas bill bans AI marriages and denies chatbot personhood",
-            "AI personhood and marriage rights targeted by Texas legislation",
-            "Lawmakers in Texas propose ban on marriage to AI and legal personhood"]
+            "Karnataka bill bans AI marriages and denies chatbot personhood",
+            "AI personhood and marriage rights targeted by Karnataka legislation",
+            "Lawmakers in Karnataka propose ban on marriage to AI and legal personhood"]
         return [report(title,i,provider=["newscatcher","exa","google_rss"][i]) for i,title in enumerate(titles)]
 
     def test_paraphrased_bill_and_distinct_technology_events(self):
@@ -112,11 +112,11 @@ class EventPolishTests(unittest.TestCase):
         for other in reports[1:]:
             self.assertTrue(same_event(reports[0],other))
         distinct=[
-            report("Texas chipmaker builds new semiconductor fab",10),
-            report("Texas startup opens cloud server facility",11),
-            report("Texas cybersecurity company identifies data breach",12),
-            report("Texas autonomous robotics device enters production",13)]
-        request=BriefingRequest(country="us",region_keywords=["Texas"],category="technology")
+            report("Karnataka chipmaker builds new semiconductor fab",10),
+            report("Karnataka startup opens cloud server facility",11),
+            report("Karnataka cybersecurity company identifies data breach",12),
+            report("Karnataka autonomous robotics device enters production",13)]
+        request=BriefingRequest(country="IN",region_keywords=["Karnataka"],category="technology")
         clusters=cluster_rank(reports+distinct,request)
         self.assertEqual(len(clusters),5)
         bill=next(c for c in clusters if len(c.articles)==3)
@@ -136,7 +136,7 @@ class EventPolishTests(unittest.TestCase):
         self.assertEqual(sum(any("marriage" in a.title for a in c.articles) for c in winners),1)
 
     def test_unmerged_followups_deferred_before_distinct_stories(self):
-        r=BriefingRequest(category="technology",country="us")
+        r=BriefingRequest(category="technology",country="IN")
         follows=[cluster_rank([a],r)[0] for a in self.bill_reports()]
         for c in follows:
             c.breakthrough_score=30
@@ -155,7 +155,7 @@ class EventPolishTests(unittest.TestCase):
         unrelated=report("GSDF announces soldier recruitment and budget",2)
         self.assertTrue(same_event(first,second))
         self.assertFalse(same_event(first,unrelated))
-        self.assertEqual(len(cluster_rank([first,second,unrelated],BriefingRequest(country="jp",category="politics"))),2)
+        self.assertEqual(len(cluster_rank([first,second,unrelated],BriefingRequest(country="IN",category="politics"))),2)
 
     def test_shared_subject_without_shared_event_not_merged(self):
         for left,right in [

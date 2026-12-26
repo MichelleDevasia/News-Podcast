@@ -26,12 +26,12 @@ class GlobalRankingTests(unittest.TestCase):
         enrichment_cache.data.clear()
 
     def test_athletics_cannot_pass_as_technology_on_provenance(self):
-        request=BriefingRequest(country="us",region_keywords=["Texas"],category="technology")
-        for title in ["Texas Tech Transfer Portal","Texas Tech football","Virginia Tech basketball coach leaves roster"]:
+        request=BriefingRequest(country="IN",region_keywords=["Karnataka"],category="technology")
+        for title in ["Karnataka Tech Transfer Portal","Karnataka Tech football","Virginia Tech basketball coach leaves roster"]:
             excluded={}
             self.assertEqual(eligible([article(request,title)],request,excluded),[])
             self.assertEqual(excluded["category_mismatch"],1)
-        for title in ["Texas software startup builds AI semiconductor chips","Texas Tech develops software for AI chip design"]:
+        for title in ["Karnataka software startup builds AI semiconductor chips","Karnataka Tech develops software for AI chip design"]:
             self.assertEqual(len(eligible([article(request,title)],request,{})),1)
         terms=CUSTOM_CATEGORIES["Technology & Software"]["keywords"]
         self.assertNotIn("tech",terms)
@@ -39,23 +39,23 @@ class GlobalRankingTests(unittest.TestCase):
         self.assertIn("mobile app",terms)
 
     def test_global_sports_query_has_no_regional_seed_crowding(self):
-        request=BriefingRequest(country="de",category="sports")
-        self.assertNotIn("cricket",discovery_query(request))
-        self.assertIn("coach",discovery_query(request))
+        request=BriefingRequest(country="IN",category="sports")
+        self.assertIn("cricket",discovery_query(request))
+        self.assertIn("championship",discovery_query(request))
         for topic in ["Crime & Public Safety","Legal & Judiciary"]:
-            request=BriefingRequest(country="us",category=topic,region_keywords=["Texas"])
-            self.assertTrue(eligible([article(request,"Texas football coach appears in court after being arrested for assault")],request,{}))
+            request=BriefingRequest(country="IN",category=topic,region_keywords=["Karnataka"])
+            self.assertTrue(eligible([article(request,"Karnataka football coach appears in court after being arrested for assault")],request,{}))
 
     def test_region_evidence_overrides_foreign_country_mentions(self):
-        request=BriefingRequest(country="de",region_keywords=["Munich"],category="sports")
-        for title in ["France legend touts Michael Olise's situation at Bayern Munich",
-                      "Robert Lewandowski weighs Bayern Munich and Man United",
+        request=BriefingRequest(country="IN",region_keywords=["Mysuru"],category="sports")
+        for title in ["France legend touts Michael Olise's situation at Mysuru Rangers",
+                      "Robert Lewandowski weighs Mysuru Rangers and Man United",
                       "Robert Lewandowski discusses Bayern and Man United"]:
             result=eligible([article(request,title,body="Football club and player developments.")],request,{})
             self.assertEqual(len(result),1,title)
-            if "Munich" in title:
+            if "Mysuru" in title:
                 self.assertEqual(result[0].raw_metadata["geo_match"],"explicit")
-                self.assertIn("de",result[0].raw_metadata["verified_countries"])
+                self.assertIn("in",result[0].raw_metadata["verified_countries"])
             else:
                 self.assertEqual(result[0].raw_metadata["geo_match"],"query_scoped")
         excluded={}
@@ -69,7 +69,7 @@ class GlobalRankingTests(unittest.TestCase):
         self.assertIn("in",result[0].raw_metadata["verified_countries"])
 
     def test_context_bonus_and_redirect_penalty(self):
-        request=BriefingRequest(country="us",category="technology")
+        request=BriefingRequest(country="IN",category="technology")
         date=datetime.now(timezone.utc).isoformat()
         rich=normalize({"title":"Aurora chip factory expands","url":"https://exa.example/full","published_at":date,
                         "highlights":["Detailed semiconductor reporting. "*60]},"exa")
@@ -81,8 +81,8 @@ class GlobalRankingTests(unittest.TestCase):
         self.assertGreater(clusters[0].breakthrough_score-clusters[1].breakthrough_score,1.1)
 
     def test_diversity_applies_to_teams_and_products(self):
-        for subject in ["Bayern Munich","Aurora Devices"]:
-            request=BriefingRequest(country="de",category="sports")
+        for subject in ["Bayern Mysuru","Aurora Devices"]:
+            request=BriefingRequest(country="IN",category="sports")
             titles=[subject+" signs midfielder",subject+" changes contract",subject+" builds training centre",
                     "Other Organization announces science project"]
             clusters=cluster_rank([report(t,url="https://example.com/"+str(i)) for i,t in enumerate(titles)],request)
@@ -94,7 +94,7 @@ class GlobalRankingTests(unittest.TestCase):
             self.assertTrue(any(c.headline.startswith("Other Organization") for c in result))
 
     def test_paraphrased_topic_sentence_context(self):
-        original=report("Texas Gridware announces new semiconductor factory in Austin",
+        original=report("Karnataka Gridware announces new semiconductor factory in Austin",
                         "Gridware will build a chip factory in Austin and create manufacturing jobs.",
                         provider="google_rss",url="https://news.google.com/rss/gridware")
         context=ContextEvidence(title="Chip investment brings jobs to the capital",
@@ -109,8 +109,8 @@ class GlobalRankingTests(unittest.TestCase):
 
     @patch("backend.app.news_pipeline.providers.base.requests.request")
     def test_tavily_cached_sentence_merge_and_rejected_samples(self,http):
-        request=BriefingRequest(country="us",region_keywords=["Texas"],category="technology",num_stories=1,lookback_days=2)
-        original=article(request,"Texas Gridware announces semiconductor factory in Austin",
+        request=BriefingRequest(country="IN",region_keywords=["Karnataka"],category="technology",num_stories=1,lookback_days=2)
+        original=article(request,"Karnataka Gridware announces semiconductor factory in Austin",
                          "Gridware plans a chip factory in Austin, creating manufacturing jobs.",provider="google_rss")
         original.url="https://news.google.com/rss/gridware"
         provider=Mock(name="discovery")
@@ -137,14 +137,14 @@ class GlobalRankingTests(unittest.TestCase):
     def test_world_news_categories(self,http):
         http.return_value=Mock(status_code=200,headers={})
         http.return_value.json.return_value={"news":[]}
-        for country,region,category in [("us","Texas","technology"),("de","Munich","sports")]:
+        for country,region,category in [("IN","Karnataka","technology"),("IN","Mysuru","sports")]:
             WorldNews({"WORLD_NEWS_API_KEY":"fixture"}).fetch(
                 BriefingRequest(country=country,region_keywords=[region],category=category))
             self.assertEqual(http.call_args.kwargs["params"]["categories"],category)
 
     @patch("backend.app.news_pipeline.providers.base.requests.request")
     def test_provider_timeouts_and_extractor_redirect_skip(self,http):
-        request=BriefingRequest(country="us",region_keywords=["Texas"],category="technology")
+        request=BriefingRequest(country="IN",region_keywords=["Karnataka"],category="technology")
         http.side_effect=requests.ReadTimeout()
         nc=NewsCatcher({"NEWSCATCHER_API_KEY":"fixture"})
         self.assertEqual(nc.fetch(request),[])
