@@ -15,12 +15,12 @@ export const Masthead: React.FC<MastheadProps> = ({
   onNavigateHome,
 }) => {
   // Format current date in newspaper style
-  const todayFormatted = new Intl.DateTimeFormat('en-US', {
+  const [todayFormatted] = React.useState(() => new Intl.DateTimeFormat('en-US', {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
     day: 'numeric',
-  }).format(new Date());
+  }).format(new Date()));
 
   return (
     <header className="masthead-container" role="banner">

@@ -42,6 +42,13 @@ function App() {
   const [podcastError, setPodcastError] = useState<string | null>(null);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
 
+  const [mode,setMode] = useState<"conversation"|"narration">("conversation");
+  const [targetMinutes,setTargetMinutes] = useState(5);
+  const [previous,setPrevious] = useState<{audio:Blob;turns:{host:string;text:string}[]}[]>([]);
+  const [turns,setTurns] = useState<{host:string;text:string}[]>([]);
+  const [selectedAccent,setSelectedAccent] = useState('com');
+  const newsController = useRef<AbortController|null>(null);
+  const versionRef = useRef(0);
   const studioRef = useRef<HTMLDivElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<HTMLDivElement>(null);
@@ -59,32 +66,26 @@ function App() {
   // Check backend health
   const checkHealthStatus = useCallback(async () => {
     try {
-      const health = await getHealth();
-      setApiConnected(health.status === 'healthy');
+      return (await getHealth()).status === "healthy";
     } catch {
-      setApiConnected(false);
+      return false;
     }
   }, []);
 
   // Fetch configuration options
-  const loadOptions = useCallback(async () => {
-    setLoadingOptions(true);
-    setOptionsError(null);
-    try {
-      const data = await getOptions();
-      setOptions(data);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to connect to backend';
-      setOptionsError(message);
-    } finally {
-      setLoadingOptions(false);
-    }
+  const applyOptions = useCallback((data: OptionsResponse) => {
+    setOptions(data);setOptionsError(null);setLoadingOptions(false);
   }, []);
-
+  const optionsFailed = useCallback((error: unknown) => {
+    setOptionsError(error instanceof Error ? error.message : 'Failed to load options');setLoadingOptions(false);
+  }, []);
+  const loadOptions = () => getOptions().then(applyOptions,optionsFailed);
   useEffect(() => {
-    checkHealthStatus();
-    loadOptions();
-  }, [checkHealthStatus, loadOptions]);
+    let active=true;
+    void checkHealthStatus().then(healthy=>{if(active)setApiConnected(healthy)});
+    void getOptions().then(data=>{if(active)applyOptions(data)},error=>{if(active)optionsFailed(error)});
+    return ()=>{active=false};
+  }, [checkHealthStatus,applyOptions,optionsFailed]);
 
   // Open Briefing Studio
   const handleOpenStudio = () => {
@@ -99,10 +100,12 @@ function App() {
     setSelectedCategory(category);
     // Fetch news for this category automatically
     const request: NewsRequest = {
-      country: 'in',
+      ...currentRequest,
+      categories: [category],
+      country: currentRequest?.country ?? 'in',
       category: category,
       max_articles: 5,
-      language: 'en',
+      language: currentRequest?.language ?? 'en',
       strict_country: true,
       strict_category: true,
       auto_translate: true,
@@ -111,25 +114,48 @@ function App() {
   };
 
   // Fetch News from Backend
-  const handleFetchNews = async (request: NewsRequest) => {
+  const handleFetchNews = async (request: NewsRequest, accent = selectedAccent, minutes = targetMinutes) => {
+    newsController.current?.abort();
+    const controller = new AbortController();
+    newsController.current = controller;
+    const version = ++versionRef.current;
+    setSelectedAccent(accent);
+    setTargetMinutes(minutes);
+    setNewsData(null);
+    setPodcastError(null);
+    setLoadingPodcast(false);
     setLoadingNews(true);
     setNewsError(null);
     setCurrentRequest(request);
     setSelectedCategory(request.category);
+    setPrevious([]);
     setAudioBlob(null); // Reset existing audio when new news is fetched
 
     try {
-      const result = await fetchNews(request);
+      const result = await fetchNews(request, controller.signal);
+      if (version !== versionRef.current) return;
       setNewsData(result);
+      const returned=result.total_main+result.total_mini;
+      if(returned<request.max_articles) setNewsError('Found '+returned+' verified stories out of '+request.max_articles+' requested. '+(result.diagnostics?.freshness_notice || ''));
+      if(result.diagnostics?.freshness_notice) setNewsError(result.diagnostics?.freshness_notice);
+      if (result.status === 'partial') {
+        const failures = Object.entries(result.diagnostics.providers)
+          .filter(([, status]) => status === 'failed').map(([provider]) => provider);
+        const notices = failures.map(provider => provider + ' could not retrieve news.');
+        if (result.diagnostics.translation_failures) {
+          notices.push(result.diagnostics.translation_failures + ' stories excluded because translation could not be verified.');
+        }
+        setNewsError(notices.join(' '));
+      }
       // Scroll to news results after brief pause
       setTimeout(() => {
         resultsRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 150);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to retrieve news from backend';
-      setNewsError(msg);
+      if (version === versionRef.current) setNewsError(msg);
     } finally {
-      setLoadingNews(false);
+      if (version === versionRef.current) setLoadingNews(false);
     }
   };
 
@@ -137,33 +163,41 @@ function App() {
   const handleGeneratePodcast = async () => {
     if (!newsData || !currentRequest) return;
 
+    const version = versionRef.current;
     setLoadingPodcast(true);
     setPodcastError(null);
 
     const podcastReq: PodcastRequest = {
+      mode,
+      minutes: targetMinutes,
       category: newsData.category,
       language: currentRequest.language || 'en',
-      accent: 'com',
+      accent: selectedAccent,
       main_articles: newsData.main_articles.map((a) => ({
         title: a.title,
         summary: a.summary,
+        enriched_context: a.enriched_context,
       })),
       mini_articles: newsData.mini_articles.map((m) => ({
         title: m.title,
+        enriched_context: m.enriched_context,
       })),
     };
 
     try {
-      const blob = await generatePodcastAudio(podcastReq);
-      setAudioBlob(blob);
+      const episode = await generatePodcastAudio(podcastReq);
+      if (version !== versionRef.current) return;
+      if(audioBlob) setPrevious(items=>[...items,{audio:audioBlob,turns}]);
+      setAudioBlob(episode.audio);
+      setTurns(episode.turns);
       setTimeout(() => {
         playerRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 150);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to generate podcast audio';
-      setPodcastError(msg);
+      if (version === versionRef.current) setPodcastError(msg);
     } finally {
-      setLoadingPodcast(false);
+      if (version === versionRef.current) setLoadingPodcast(false);
     }
   };
 
@@ -199,7 +233,7 @@ function App() {
         options={options}
         loading={loadingOptions}
         error={optionsError}
-        onRetry={loadOptions}
+        onRetry={() => {setLoadingOptions(true);setOptionsError(null);void loadOptions();}}
       />
 
       {/* Briefing Studio / Preferences Form */}
@@ -253,6 +287,9 @@ function App() {
       {/* News Results Section */}
       {newsData && (
         <div ref={resultsRef}>
+          <label>Episode format <select value={mode} disabled={loadingPodcast} onChange={e=>setMode(e.target.value as typeof mode)}>
+            <option value="conversation">AI conversation (local Ollama)</option><option value="narration">Article narration (length follows stories)</option>
+          </select></label>
           <NewsSection
             newsData={newsData}
             loadingPodcast={loadingPodcast}
@@ -264,6 +301,12 @@ function App() {
       {/* Dedicated Podcast Audio Player & Included Stories */}
       {audioBlob && newsData && (
         <div ref={playerRef}>
+          {previous.map((entry,index)=><span key={index}><button onClick={()=>{
+            if(!audioBlob)return;
+            setPrevious(items=>items.map((item,i)=>i===index?{audio:audioBlob,turns}:item));
+            setAudioBlob(entry.audio);setTurns(entry.turns);
+          }}>Listen to alternate version {index+1}</button><button onClick={()=>setPrevious(items=>items.filter((_,i)=>i!==index))}>Delete version {index+1}</button></span>)}
+          <details><summary>Episode transcript</summary>{turns.map((turn,i) => <p key={i}><b>Host {turn.host}</b> {turn.text}</p>)}</details>
           <PodcastPlayer
             audioBlob={audioBlob}
             category={newsData.category}
@@ -300,7 +343,7 @@ function App() {
               <div className="step-num">02</div>
               <h3 className="step-title">NLP Scoring & Deduplication</h3>
               <p className="step-text">
-                Cosine similarity clustering and sentiment scoring rank the most critical reporting without repetitive duplicates.
+                Jaccard headline similarity and sentiment scoring rank the most critical reporting without repetitive duplicates.
               </p>
             </div>
 

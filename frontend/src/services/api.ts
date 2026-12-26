@@ -26,7 +26,8 @@ export class ApiError extends Error {
  * Checks backend health status from /api/health.
  */
 export async function getHealth(): Promise<HealthResponse> {
-  const response = await fetch('/api/health', {
+  const response = await fetch((import.meta.env.VITE_API_ORIGIN || '') + '/api/health', {
+    signal: AbortSignal.timeout(15000),
     headers: {
       'Accept': 'application/json',
     },
@@ -43,7 +44,8 @@ export async function getHealth(): Promise<HealthResponse> {
  * Fetches available categories, countries, languages, and accents from the backend.
  */
 export async function getOptions(): Promise<OptionsResponse> {
-  const response = await fetch('/api/options', {
+  const response = await fetch((import.meta.env.VITE_API_ORIGIN || '') + '/api/options', {
+    signal: AbortSignal.timeout(15000),
     headers: {
       'Accept': 'application/json',
     },
@@ -53,7 +55,7 @@ export async function getOptions(): Promise<OptionsResponse> {
     let detailMessage = response.statusText;
     try {
       const errorJson = await response.json();
-      detailMessage = errorJson.detail || detailMessage;
+      detailMessage = typeof errorJson.detail === 'string' ? errorJson.detail : errorJson.detail?.message || detailMessage;
     } catch {
       // Fallback
     }
@@ -66,8 +68,9 @@ export async function getOptions(): Promise<OptionsResponse> {
 /**
  * Retrieves and filters real news articles from POST /api/news.
  */
-export async function fetchNews(request: NewsRequest): Promise<NewsResponse> {
-  const response = await fetch('/api/news', {
+export async function fetchNews(request: NewsRequest, signal?: AbortSignal): Promise<NewsResponse> {
+  const response = await fetch((import.meta.env.VITE_API_ORIGIN || '') + '/api/news', {
+    signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(180000)]) : AbortSignal.timeout(180000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -80,7 +83,7 @@ export async function fetchNews(request: NewsRequest): Promise<NewsResponse> {
     let detailMessage = response.statusText;
     try {
       const errorJson = await response.json();
-      detailMessage = errorJson.detail || detailMessage;
+      detailMessage = typeof errorJson.detail === 'string' ? errorJson.detail : errorJson.detail?.message || detailMessage;
     } catch {
       // Fallback
     }
@@ -94,12 +97,12 @@ export async function fetchNews(request: NewsRequest): Promise<NewsResponse> {
  * Synthesizes a dual-host audio podcast from POST /api/podcast.
  * Returns the raw binary MP3 Blob for in-memory browser playback.
  */
-export async function generatePodcastAudio(request: PodcastRequest): Promise<Blob> {
-  const response = await fetch('/api/podcast', {
+export async function generatePodcastAudio(request: PodcastRequest) {
+  const response = await fetch((import.meta.env.VITE_API_ORIGIN || '') + '/api/episode', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'audio/mpeg',
+      'Accept': 'application/json',
     },
     body: JSON.stringify(request),
   });
@@ -108,12 +111,14 @@ export async function generatePodcastAudio(request: PodcastRequest): Promise<Blo
     let detailMessage = response.statusText;
     try {
       const errorJson = await response.json();
-      detailMessage = errorJson.detail || detailMessage;
+      detailMessage = typeof errorJson.detail === 'string' ? errorJson.detail : errorJson.detail?.message || detailMessage;
     } catch {
       // Fallback
     }
     throw new ApiError(`Audio generation failed: ${detailMessage}`, response.status);
   }
 
-  return response.blob();
+  const data = await response.json();
+  const bytes = Uint8Array.from(atob(data.mp3), c => c.charCodeAt(0));
+  return {audio: new Blob([bytes], {type:'audio/mpeg'}), turns: data.turns as {host:string;text:string}[]};
 }

@@ -6,7 +6,7 @@ import './BriefingForm.css';
 interface BriefingFormProps {
   options: OptionsResponse | null;
   loading: boolean;
-  onFetchNews: (request: NewsRequest) => void;
+  onFetchNews: (request: NewsRequest, accent: string, minutes: number) => void;
   onClose?: () => void;
 }
 
@@ -17,7 +17,9 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
   onClose,
 }) => {
   const [country, setCountry] = useState<string>('in');
-  const [category, setCategory] = useState<string>('General');
+  const [categories, setCategories] = useState<string[]>(['General']);
+  const [window, setWindow] = useState<NonNullable<NewsRequest['date_window']>>('7d');
+  const [minutes, setMinutes] = useState(5);
   const [query, setQuery] = useState<string>('');
   const [maxArticles, setMaxArticles] = useState<number>(5);
   const [language, setLanguage] = useState<string>('en');
@@ -29,14 +31,15 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
     e.preventDefault();
     onFetchNews({
       country,
-      category,
+      category: categories[0], categories, date_window: window,
       query: query.trim() || undefined,
       max_articles: maxArticles,
+      target_minutes: minutes,
       language,
       strict_country: true,
       strict_category: true,
       auto_translate: autoTranslate,
-    });
+    }, accent, minutes);
   };
 
   // Estimated duration: ~1.2 to 1.5 minutes per story
@@ -89,19 +92,35 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
             <select
               id="category-select"
               className="field-select"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              multiple value={categories}
+              onChange={(e) => {
+                const selected = Array.from(e.target.selectedOptions, option => option.value);
+                const allAdded = selected.includes('General') && !categories.includes('General');
+                const topics = selected.filter(value => value !== 'General');
+                setCategories(allAdded || !topics.length ? ['General'] : topics);
+              }}
               disabled={loading}
             >
               {options?.categories.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat}
+                  {cat === 'General' ? 'All Categories' : cat}
                 </option>
               )) || <option value="General">General</option>}
             </select>
-            <span className="field-hint">24 curated domain taxonomies</span>
+            <span className="field-hint">Hold Ctrl or Command to select multiple categories.</span>
           </div>
 
+          <label className="form-field">Publication window
+            <select className="field-select" value={window} onChange={e => setWindow(e.target.value as typeof window)}>
+              <option value="today">Today (UTC)</option><option value="24h">Last 24 hours</option>
+              <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
+            </select>
+          </label>
+          <label className="form-field">Target episode length
+            <select className="field-select" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
+              {[5,10,15,20,30].map(n => <option key={n} value={n}>{n} minutes</option>)}
+            </select>
+          </label>
           {/* Row 2: Search Topic & Story Count */}
           <div className="form-field">
             <label htmlFor="query-input" className="field-label">

@@ -3,7 +3,11 @@
  * Maps 1:1 with the FastAPI backend schemas in backend/app/schemas/news.py.
  */
 
+interface Coverage { publisher:string; original_url:string; title:string; countries:string[] }
 export interface ArticleItem {
+  enriched_context?: string[];
+  context_sources?: {url:string;publisher:string;provider:string}[];
+  coverage?:Coverage[];
   title: string;
   summary: string;
   link: string;
@@ -15,6 +19,8 @@ export interface ArticleItem {
 }
 
 export interface MiniArticleItem {
+  enriched_context?: string[];
+  coverage?:Coverage[];
   title: string;
   link: string;
   source_id: string;
@@ -30,6 +36,7 @@ export interface SentimentSummary {
 }
 
 export interface NewsResponse {
+  diagnostics: { requested_stories?: number; returned_stories?: number; attributions?: string[]; freshness_notice?: string; providers: Record<string, string>; translation_failures: number; excluded: Record<string, number> };
   status: string;
   source: string;
   category: string;
@@ -43,6 +50,9 @@ export interface NewsResponse {
 }
 
 export interface NewsRequest {
+  target_minutes?: number;
+  categories?: string[];
+  date_window?: "today" | "24h" | "7d" | "30d";
   country: string;
   category: string;
   query?: string;
@@ -54,15 +64,19 @@ export interface NewsRequest {
 }
 
 export interface ArticlePayload {
+  enriched_context?: string[];
   title: string;
   summary?: string;
 }
 
 export interface MiniArticlePayload {
+  enriched_context?: string[];
   title: string;
 }
 
 export interface PodcastRequest {
+  minutes?: number;
+  mode?: "conversation" | "narration";
   category: string;
   language: string;
   accent: string;
