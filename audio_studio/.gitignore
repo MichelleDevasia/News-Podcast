@@ -1,0 +1,14 @@
+# Local credentials, generated content and runtime state only
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.cache/
+.cache_audio/
+out/
+ambience/*
+!ambience/README.md
+*.tmp
+*.sqlite*
