@@ -1,10 +1,26 @@
 import logging
 import threading
+import re
 from collections import Counter
 from contextlib import asynccontextmanager
 from time import monotonic
 
 from starlette.responses import JSONResponse
+
+class EpisodeAccessRedaction(logging.Filter):
+    def filter(self,record):
+        def safe(value):
+            if isinstance(value,str) or type(value).__name__=='URL':
+                return re.sub(r'(/api/episode/jobs/)[0-9a-f]{32}',r'\1[redacted]',str(value))
+            return value
+        if isinstance(record.args,tuple):
+            record.args=tuple(safe(value) for value in record.args)
+        record.msg=safe(record.msg)
+        return True
+
+
+for _name in ('uvicorn.access','httpx'):
+    logging.getLogger(_name).addFilter(EpisodeAccessRedaction())
 
 log = logging.getLogger("news.runtime")
 counts = Counter()
@@ -24,7 +40,25 @@ def metrics():
 
 @asynccontextmanager
 async def lifespan(app):
-    yield
+    from backend.app.services.episode_jobs import cleanup
+    stopped=threading.Event()
+    def housekeeping():
+        while not stopped.wait(900):
+            try:
+                cleanup()
+            except OSError:
+                log.warning('episode_cleanup_failed')
+    try:
+        cleanup()
+    except OSError:
+        log.warning('episode_cleanup_failed')
+    worker=threading.Thread(target=housekeeping,daemon=True,name='episode-retention')
+    worker.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        worker.join(timeout=2)
 
 
 async def observe(request, call_next):

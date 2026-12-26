@@ -293,6 +293,9 @@ app.include_router(episode_router)
 from backend.app.core.readiness import router as readiness_router
 app.include_router(readiness_router)
 
+from backend.app.services.episode_jobs import router as episode_jobs_router
+app.include_router(episode_jobs_router)
+
 from backend.app.news_pipeline.models import BriefingRequest
 from backend.app.news_pipeline.orchestrator import run_pipeline
 

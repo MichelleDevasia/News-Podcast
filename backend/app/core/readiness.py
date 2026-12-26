@@ -33,6 +33,9 @@ def readiness():
             model.get('name') for model in response.json().get('models', []) if isinstance(model, dict)}
     except (requests.RequestException, ValueError, TypeError, AttributeError):
         checks['dialogue_model'] = False
-    return {'ready': all(checks.values()), 'checks': checks,
-            'local_tts_integrated': False,
-            'message': 'Local speech is a Phase 1 evaluation; the app still uses transitional speech providers.'}
+    from backend.app.services.episode_audio import speech_capabilities,neural_model_path
+    speech = speech_capabilities()
+    checks["local_tts_model"]=neural_model_path() is not None
+    return {'ready': bool(checks['dialogue_model'] and speech['ffmpeg_available'] and (speech['neural_available'] or speech['desktop_available'])),
+            'checks': checks, 'speech': speech, 'local_tts_integrated': True,
+            'message': 'Conversation uses installed local voices. Read per-language/accent availability; readiness is not voice-quality certification.'}
