@@ -56,6 +56,7 @@ class Settings:
  ffmpeg_threads: int = 2
  cache_dir: Path = field(default_factory=lambda:ROOT/".cache")
  audio_cache_dir: Path = field(default_factory=lambda:ROOT/".cache_audio")
+ story_cache_dir: Path | None = None
  gemini_model: str = ""
  gemini_daily_cap: int = 0
  gemini_free_grounding_confirmed: bool = False
@@ -95,3 +96,10 @@ class Settings:
   if self.groq_rpd>100 or self.groq_rpm>10 or self.groq_tpm>8000 or self.groq_tpd>200000 or self.cf_neurons>10000 or self.openrouter_rpd>50:raise ValueError('Safety caps cannot exceed reviewed no-card free-tier defaults.')
   if not 30<=self.target_story_seconds<=180:raise ValueError("target-story-seconds must be between 30 and 180.")
   return self
+
+# Audio attribution heuristics are editorial-role anchored, not a capitalized-word list.
+ATTRIBUTION_ROLES=('director','actor','actress','tracker','agency','minister','president','governor','researcher','scientist','officer','inspector','general','spokesperson','chairperson','chairman','advisor','adviser','secretary','commissioner','leader')
+ATTRIBUTION_VERBS=('said','told','added','announced','stated','explained','noted','confirmed','argued','warned','assured','acknowledged','directorial')
+ATTRIBUTION_NOISE=frozenset(('the its it this that she he they according released speaking follow download budget chief principal prime minister advisor adviser state home affairs senior deputy former additional district magistrate inspector general national union government cabinet court act bill president director governor opposition leader parliamentary agriculture education school central range police').split())
+
+ATTRIBUTION_TIME_WORDS=frozenset('monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december'.split())

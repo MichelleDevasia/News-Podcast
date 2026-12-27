@@ -31,6 +31,8 @@ def clean_text(value):
   if decoded==text:break
   text=decoded
  text=re.sub(r'<[^>]+>',' ',text)
+ text=re.sub(r'(?i)\bFollow\s+(?:The\s+)?[^.!?<>]{1,100}?\s+channel\s+on\s+WhatsApp\b',' ',text)
+ text=re.sub(r'(?i)\bDownload\s+the\s+[A-Za-z0-9 -]{1,50}\s+app\s+to\s+stay\s+with\s+us\s+and\s+follow\s+the\s+latest\b',' ',text)
  text=re.sub(r'(?im)^(?:advertisement|subscribe to our newsletter|click here to subscribe|accept cookies)\s*$',' ',text)
  return re.sub(r'\s+',' ',text).strip()
 

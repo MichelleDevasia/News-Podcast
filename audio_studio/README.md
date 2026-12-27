@@ -2,7 +2,7 @@
 
 Saved news JSON -> evidence-backed fact brief -> hosted free LLM Q&A -> two Edge voices -> ordered PCM WAV -> local FFmpeg mastering. CPU-only. No local LLM, GPU framework, news retrieval, database server or paid API is used. Python 3.11+; tested on Windows/Python 3.14.
 
-This is a standalone CLI/library, **not connected to the existing React Generate Audio button**. No collector, backend route or frontend file was edited. A live LLM/TTS quality review remains necessary before publishing; passing mocks is not a naturalness or factual-fidelity certificate. Free remote services have no uptime guarantee. Edge service licensing is not established for commercial publishing.
+The CLI/library remains standalone. React conversation mode now connects through the separate `/api/audio-studio/` job adapter; legacy narration and news collection retain their original routes. No collector/search behavior was changed. A live LLM/TTS quality review remains necessary before publishing; passing mocks is not a naturalness or factual-fidelity certificate. Free remote services have no uptime guarantee. Edge service licensing is not established for commercial publishing.
 
 ## Setup in PowerShell
 
@@ -165,24 +165,31 @@ Tests block outbound HTTP/socket connections and use fixture credentials only. L
 
 Expected laptop resource use, not measured hosted-service guarantees: roughly 40-120 MB Python plus 50-250 MB FFmpeg, two FFmpeg threads, streamed PCM on disk (about 5.5 MiB/min mono). No GPU or local model RAM. Network/pacing dominate: allow roughly 1-4 minutes for a cold one-story episode and 4-10 minutes for five stories under healthy services, potentially longer on token waits/retries/failover. Actual spoken runtimes can differ from the automatic product estimate. The local mastering-only benchmark prints measured time for 135-second/495-second diagnostic inputs; it is not a live TTS benchmark.
 
-## Optional existing-app bridge audit - NOT APPLIED
+## Existing-app integration: separate audio-only boundary
 
-`backend/app/main.py` registers the episode_service/episode_jobs routers. EpisodeRequest.minutes is restricted to 5/10/15/20/30; its response/job/player contracts expect the current episode system. BriefingForm's same minutes field is also sent as `/api/news target_minutes`, so replacing/hiding it is **not isolated from news-collection behavior**. The new auto formula can produce 2.25 or 8.25 minutes, outside that schema. Therefore neither route nor React was changed. A future opt-in worker adapter can use the exported function without calling the collector, but needs its own episode job/response mapping, cancellation/authorization and an English-only capability declaration:
+The website's AI conversation button now sends an immutable deep copy of `orderedStories(newsData)` to `POST /api/audio-studio/jobs`. Every displayed story and merged context/coverage/source link is preserved. It does not re-run /api/news, call run_pipeline, sort/filter or deduplicate the snapshot. Existing collector minutes/accent controls and their requests remain unchanged. The audio panel independently shows `0.75 + 1.5*N` minutes and explicitly uses Indian-English voices. English news can generate a conversation; other-language news remains readable and its Audio Studio button is disabled rather than silently speaking English. Existing article-narration mode retains the legacy route.
 
-```python
-from pathlib import Path
-import asyncio
-import uuid
-from audio_studio.build_episode import EpisodeOptions, generate_episode_from_stories
+Endpoints: GET `/api/audio-studio/capabilities`; POST `/api/audio-studio/jobs`; GET `/api/audio-studio/jobs/{id}`; POST `/api/audio-studio/jobs/{id}/retry`; GET `/api/audio-studio/jobs/{id}/result`. Input includes `request_id` (opaque random 32-hex ID, optional for non-browser callers), `language: en`, category and the complete story array. Repeated identical IDs are idempotent; changing the payload under an existing ID is rejected. No keys, model settings or local paths are accepted from the browser. There is no public job listing or static file directory. Job IDs are bearer access tokens and redacted in access logs.
 
-async def standalone_worker(selected_stories, private_output_root):
-    output = Path(private_output_root) / uuid.uuid4().hex
-    options = EpisodeOptions(out=output)
-    result = await asyncio.to_thread(generate_episode_from_stories, selected_stories, options)
-    return result["manifest"]  # serve through the existing authorized file/job boundary
+The backend adds only a router registration to main.py. The separate adapter launches `audio_studio.web_worker` with list-based subprocess arguments, using audio_studio/.venv by default (or an explicitly configured AUDIO_STUDIO_PYTHON path). Work stays in a background daemon thread; the independent worker persists five-second heartbeat/stage status and a terminal journal. It can finish after a backend restart; a stale/dead worker is labelled interrupted and can resume its validated checkpoints. Only one web Audio Studio job runs at once. A new successful generation gets a new script-cache namespace; retry keeps the same cache/snapshot. Shared provider quota state stays in the standalone ledger. Web TTS caches are separate from CLI caches and expire with the existing artifact-retention period. Snapshot/job cleanup never deletes an active worker's directory.
+
+The worker validates exact ordered story coverage and turn/transcript correspondence, generates MP3 for the existing player, and publishes an input-hash/result-hash receipt. The result endpoint rejects incomplete, mismatched or altered results. Public data contains MP3, host-labelled turns, speech timing, sources, warnings and original/model context lengths; it contains no credentials, raw provider headers or local filesystem paths. The full source snapshot remains intact even when the model input is limited to 6,000 characters. Truncation and short source material are reported rather than hidden. Search errors and audio errors remain independent.
+
+### Start the web backend with a private free Groq key
+
+The worker only inherits process environment; it does not read `.env`. The current integration test environment had no configured free LLM provider, so a real generated news-conversation test was blocked. This is an honest readiness error, not a silent legacy fallback. To supply a key privately and restart the existing backend:
+
+```powershell
+& '.\audio_studio\start_web_backend.ps1'
 ```
 
-Do not paste this as a blocking HTTP endpoint or return private local filesystem paths to clients. Preserve exact selected source order/context, map the new measured timeline to the player, and decouple audio's automatic readout from the collector's existing word budget only in a separately authorized bridge change.
+Enter the key at the hidden terminal prompt, keep the backend terminal open, then open http://127.0.0.1:5173/#studio and click **Check Audio Studio** (or reload). The helper never writes the key to disk or prints it. It verifies the existing port-8001 process is a Python backend before stopping it; another application's process is left alone. An optional `-BackendPython 'path with spaces\python.exe'` selects your installed FastAPI interpreter. The frontend already uses its unchanged Vite /api proxy. No news API credentials need moving into Audio Studio.
+
+To configure Cloudflare/OpenRouter instead, set the documented optional variables privately in the backend terminal before starting uvicorn. Do not paste keys into chat, source code or request JSON.
+
+### Integration verification
+
+The offline suite covers exact five-story snapshots and all metadata, zero collector/network calls, idempotent creation, single capacity, English gating, failed/restarted jobs, immutable retry, verified result receipts, expiry, and a mocked LLM/TTS worker with real FFmpeg output. Chrome covers exact payload equality for 5/10 stories, unchanged news target_minutes, automatic audio duration, no news refetch on failure, unsupported-language gating, setup failures, progress/retry, transcript timing, previous-version preservation and player seek/speed/volume/download. Naturalness and factual fidelity still require a live generated-episode listening review.
 
 ## Source files created/updated
 
@@ -194,3 +201,102 @@ Updated: `script_gen.py` (existing v1 -> v2). Added: `__init__.py`, `config.py`,
 - Real FFmpeg mastering-only benchmark on the inspected approximately 15.4 GiB RAM / 14 logical processor Windows laptop: 135 seconds of diagnostic audio mastered/decoded in 19.934 seconds; 495 seconds in 69.402 seconds. Both used two-pass loudnorm and produced expected decoded durations (135.019 / 495.019 seconds). These are diagnostic-tone measurements, not live conversational audio quality tests.
 - The requested real story estimate-only run completed with zero network: one story, automatic target 2.25 minutes, two baseline LLM calls, maximum three with a single dialogue repair, estimated 3,372 tokens, 2% of the conservative primary-model RPD cap.
 - Protected-file SHA256 comparison: 49 collector/config/CLI/frontend source files unchanged. All authored code/docs for this task stay under audio_studio/. No Git commands were run.
+
+## Web bridge test results (December 27, 2026)
+
+- Full offline backend suite: 220 run, 218 passed and 2 skipped, including 19 audio-only API/worker tests and the existing news matrix/parity tests.
+- Standalone Audio Studio suite: 84 passed after adding progress, metadata and job-cache tests.
+- Chrome suite: 21 passed, covering exact snapshots, unchanged collection parameters, no refetch, language/setup gating, MP3 controls, history, source links, mismatched-result rejection and regeneration.
+- A real Edge catalog call confirmed en-IN-NeerjaNeural (female) and en-IN-PrabhatNeural (male). A real two-voice intro audition completed and decoded as a 32.672-second MP3 at data/audio-studio-live-audition/voices.mp3. Some earlier service requests failed, so no uptime guarantee is implied. Chrome also loaded this exact MP3, advanced playback successfully and reported no page errors or news collection requests. This is an intro/voice test, not a generated news Q&A or a pronunciation/naturalness approval.
+- The running backend reports no configured free LLM provider. Full live news-script generation is blocked until the private startup helper supplies an environment key. No news-provider requests or LLM quota were consumed by this integration's checks.
+- Collector/config/CLI/form/API-serializer hashes and the frontend news-request/category-navigation functions remain unchanged. Only audio-specific UI logic and a separate router registration were added around them.
+
+Additional bridge files: backend/app/services/audio_studio_jobs.py; backend/tests/test_audio_studio_bridge.py; audio_studio/events.py; audio_studio/job_protocol.py; audio_studio/web_worker.py; audio_studio/start_web_backend.ps1; frontend/src/services/audioStudio.ts; frontend/src/types/audioStudio.ts. Audio-only edits also touch App.tsx, the podcast action props in NewsSection.tsx, their browser tests, Audio Studio's progress/context helpers and documentation. There is no change to the collector or search form.
+
+
+### Script failure diagnostics and HTTP 401
+
+An interrupted episode now reports whether it failed during fact extraction, dialogue validation,
+or provider access. A Groq HTTP 401 means the provider rejected the credential; changing voices,
+re-fetching news or choosing another model on the same account will not fix it. Model fallback
+stops for that rejected credential, while separately configured providers can still be tried.
+
+From the repository root in PowerShell, run `& .\audio_studio\start_web_backend.ps1`
+and enter a valid free-account Groq key at the hidden prompt. Paste only the key, with no quotes
+or assignment text. The helper replaces only this application's backend on port 8001; keep its
+terminal open. Never paste keys into chat or diagnostics. Return to the existing browser and use
+**Retry Generation** to reuse the saved news snapshot and validated checkpoints.
+
+Fact citations accept typographical differences (smart quotes, dash style and digit grouping)
+while still requiring the same ordered words and numbers. Role-anchored attribution hints avoid
+mistaking generic titles, publisher promotions, weekdays or place initials for mandatory people.
+These checks are safeguards, not independent semantic fact verification. Invalid fact drafts and
+sanitized failure codes are saved locally for diagnosis; invalid drafts are never synthesized.
+
+
+### Save the Groq key once for web startup
+
+Open `audio_studio/.env` locally and set `GROQ_API_KEY=your_key_here` (replace the placeholder).
+Do not put this value in Python source, frontend variables, screenshots or chat. This local
+file is covered by the repository's `.env` ignore pattern. It remains plaintext on your laptop.
+Only `GROQ_API_KEY` is loaded from this audio-specific file; news credentials are unaffected.
+An existing process environment value takes precedence over the file.
+
+Start from the repository root using `& .\audio_studio\start_web_backend.ps1`.
+The helper automatically loads the saved credential without prompting; a missing/blank key
+falls back to a hidden prompt. Alternatively run `python -m audio_studio.start_backend` when
+port 8001 is free. Restart using the helper after changing the key, then retry the saved episode.
+The standalone audio CLI still uses process environment variables as documented above.
+
+
+### Optional numerical comparisons
+
+Unsupported derived calculations are omitted with a recorded `comparison_warnings` entry.
+Source facts, quotations, numbers and mandatory attributions still undergo the same strict checks.
+Separate investigations or populations must not be subtracted to imply a change. Rejected
+comparisons are never provided to the dialogue model. Retrying an interrupted job can revalidate
+its private fact draft and continue without repeating the fact-extraction API call. The raw draft
+is diagnostic only; it is never spoken directly. Episode warnings report omitted calculations.
+
+
+### Evidence-linked facts and summary fallback
+
+Audio Studio assigns `S1`, `S2`, ... to exact source excerpts. The model returns paired
+`facts: [{claim, source_refs}]`; Python resolves each reference and checks source numbers.
+Several claims may reference the same excerpt. Older validated checkpoints remain readable.
+One fact-repair call is allowed, followed by the existing bounded dialogue repair. These checks
+are safeguards and do not independently establish semantic truth or pronunciation quality.
+
+Web/CLI episode builds enable summary fallback by default. If a story's conversation fails,
+Ananya and Karthik read its supplied summary; absent a summary they read the first complete
+source sentences. This is announced in the spoken audio and recorded as `summary_reading` in
+`generation_mode`, `story_modes`, episode warnings and the script sidecar. Mixed episodes keep
+successful conversations in their original order. No failed AI draft is ever read aloud.
+Summary reading can run without an AI credential, but still requires online Edge voices and
+local FFmpeg. Missing voices, failed speech or corrupt/incomplete MP3 files remain errors.
+Durations may be shorter; the output is never padded or cut to fit an estimate.
+
+`EpisodeOptions(summary_fallback=False)` retains strict fail-on-script-error behavior for callers
+that require conversation only. Fallback checkpoints are local to the job; retry reuses them,
+while a new generation job can try conversations again. News collection is never called.
+
+
+If Edge speech intermittently returns no audio or times out, saved scripts and successfully decoded
+turns are retained. Online Edge retries use 15-second and 30-second recovery waits, with three
+attempts maximum per turn. Retry Generation resumes at the missing turn; it does not re-fetch news
+or regenerate completed scripts. A speech-service failure remains an error, even when the script
+used summary fallback. No incomplete MP3 is published as complete.
+
+
+### Avoid late catalog failures and mismatched audio
+
+Both selected voices are verified before any AI script work, with bounded catalog retries.
+The verified catalog is reused for the render, avoiding a second network lookup after a long
+script-generation run. Actual speech and MP3 validation still run; voice discovery cannot prove
+that the speech service will remain available throughout an episode.
+
+Audio retries submit the complete current snapshot for server-side identity validation before
+resuming a saved job. Conflicting snapshots get a new job rather than an old episode. Result
+metadata echoes the category and ordered source titles/URLs/contexts for client checking.
+Editing news filters blocks audio until Find my stories submits the updated filters. This changes
+only audio eligibility and leaves collector requests, provider behavior and ranking untouched.

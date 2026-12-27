@@ -15,12 +15,13 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+from .events import notify
 from .config import ROOT,Settings
 from .llm_providers import LLMProviders,ProviderError,estimate_quota
 from .memory import StoryMemory
 from .script_gen import StoryGenerationError,generate_script
 from .story_loader import load_stories,prepare_stories
-from .tts_mix import AudioError,engine_for,render_episode
+from .tts_mix import AudioError,engine_for,render_episode,verify_voices,check_controls
 from .utils import atomic_json,digest,publish_bundle as _publish
 
 @dataclass
@@ -32,6 +33,7 @@ class EpisodeOptions:
  provider_order: tuple[str,...]|None = None
  enable_grounding: bool = False
  memory_db: Path|None = None
+ summary_fallback: bool = True
  skip_tts: bool = False
  tts_engine: str = 'edge'
  ambience: Path|None = None
@@ -42,6 +44,7 @@ class EpisodeOptions:
  # Injection points are for tests/embedding; production CLI never auto-installs models.
  client: object|None = None
  engine: object|None = None
+ progress: object|None = None
 
 class BatchLock:
  """OS-backed SQLite transaction lock; automatically released after a crash."""
@@ -71,6 +74,7 @@ Call in a worker thread from any future async backend adapter. No collector acce
  settings=options.settings
  if options.provider_order:settings.provider_order=tuple(options.provider_order)
  settings.validate()
+ notify(options.progress,'validating_context','Checking the supplied story snapshot; no news retrieval is performed.')
  prepared,duplicates=prepare_stories(stories,options.limit,options.dedupe_input)
  estimate=estimate_quota(prepared,settings)
  if options.estimate_only:return {'status':'estimate_only','estimate':estimate,'duplicate_warning_count':len(duplicates),'story_ids':[s['story_id'] for s in prepared]}
@@ -84,21 +88,26 @@ Call in a worker thread from any future async backend adapter. No collector acce
     from .tts_mix import require_ffmpeg
     require_ffmpeg()
     engine=options.engine or engine_for(options.tts_engine)
-   else:engine=None
+    check_controls(settings)
+    notify(options.progress,'checking_voices','Checking both online voices before AI script work. Saved scripts will be reused.')
+    voices=asyncio.run(verify_voices(engine,settings))
+   else:engine=None;voices=None
    client=options.client or LLMProviders(settings,logger=print)
    memory=StoryMemory(options.memory_db) if options.memory_db else None
-   episode=generate_script(prepared,client,settings,work,options.no_cache,options.seed,options.enable_grounding,memory)
+   episode=generate_script(prepared,client,settings,work,options.no_cache,options.seed,options.enable_grounding,memory,progress=options.progress,allow_summary_fallback=options.summary_fallback)
    if options.skip_tts:
-    manifest={'status':'script_only','episode_id':episode['episode_id'],'audio_available':False,'sources':episode['sources'],'ai_voiced':True,'disclosure_included':True,'automatic_target_minutes':episode['automatic_target_minutes'],'estimated_seconds':episode['estimated_seconds'],'note':'No audio generated. Any older audio file is not part of this script-only run.'}
+    manifest={'generation_mode':episode['generation_mode'],'story_modes':episode['story_modes'],'warnings':episode['warnings'],'status':'script_only','episode_id':episode['episode_id'],'audio_available':False,'sources':episode['sources'],'ai_voiced':True,'disclosure_included':True,'automatic_target_minutes':episode['automatic_target_minutes'],'estimated_seconds':episode['estimated_seconds'],'note':'No audio generated. Any older audio file is not part of this script-only run.'}
     atomic_json(work/'episode_manifest.json',manifest)
     names=['episode_script.json','episode_script.txt','episode_manifest.json']
    else:
     filename='episode.'+options.output_format
     ambience=options.ambience
     if ambience is None and (ROOT/'ambience/bengaluru_loop.wav').is_file():ambience=ROOT/'ambience/bengaluru_loop.wav'
-    manifest=asyncio.run(render_episode(episode,work/filename,settings,engine,ambience,options.no_cache))
+    manifest=asyncio.run(render_episode(episode,work/filename,settings,engine,ambience,options.no_cache,progress=options.progress,verified_voices=voices))
+    manifest.update(generation_mode=episode['generation_mode'],story_modes=episode['story_modes'],warnings=list(dict.fromkeys(episode['warnings']+manifest.get('warnings',[]))))
     manifest['output']=str(out/filename);atomic_json(work/'episode_manifest.json',manifest)
     names=['episode_script.json','episode_script.txt',filename,'episode_manifest.json']
+   notify(options.progress,'validating_episode','Validating and publishing the complete transcript and audio.')
    _publish(work,out,names)
    atomic_json(out/'generation_progress.json',{'status':manifest['status'],'episode_id':episode['episode_id'],'completed_story_ids':[s['story_id'] for s in prepared]})
    return {'status':manifest['status'],'episode':episode,'manifest':manifest,'estimate':estimate,'output_directory':str(out)}

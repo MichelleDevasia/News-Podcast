@@ -6,11 +6,11 @@ Personal news discovery and multilingual podcast generation, running on Windows 
 
 The active news application is India-only: All India, 28 states and 8 union territories, with shared React/API/CLI filters and transparent progressive-fill labels. Discovery uses the configured unified provider pipeline, not a UI-only legacy fallback.
 
-Conversation mode uses local Ollama/Gemma and two distinct installed voices. It now supports background generation progress, validated source references, retry checkpoints, speaker-labelled transcript timing, measured MP3 duration and preservation of the previous episode during regeneration. The existing player and explicit article-narration mode remain.
+The website conversation mode now uses the separate hosted-free Audio Studio adapter and two Indian-English Edge voices. It receives the exact displayed news snapshot without re-running collection. See [Audio Studio setup and limits](audio_studio/README.md), including the private-key startup helper. Existing legacy audio endpoints remain available; article narration retains its original voice setup. Audio Studio requires a free LLM key in the backend process environment. It now supports background generation progress, validated source references, retry checkpoints, speaker-labelled transcript timing, measured MP3 duration and preservation of the previous episode during regeneration. The existing player and explicit article-narration mode remain.
 
-**Current speech limitation:** this computer has two working US-English Windows desktop voices. Neural Indic Parler-TTS access/setup is blocked, so full Malayalam, Tamil, Hindi and Kannada audio is not yet verified. Other accents are not silently substituted. Duration choices are 5/10/15/20/30 minutes; actual duration is measured and short episodes are labelled honestly.
+**Current Audio Studio limitation:** English/en-IN is the only enabled conversation language; live generated-episode quality still needs review. The older narration setup has two working US-English Windows desktop voices. Neural Indic Parler-TTS access/setup is blocked, so full Malayalam, Tamil, Hindi and Kannada audio is not yet verified. Other accents are not silently substituted. Audio Studio estimates duration automatically from the selected story count. The retained legacy workflow uses 5/10/15/20/30-minute choices; the existing news form parameters are unchanged. Actual audio duration is measured and short episodes are labelled honestly.
 
-See [two-host podcast architecture, setup and limitations](docs/TWO_HOST_PODCAST.md). The existing neural benchmark instructions below remain applicable; access approval and listening review must precede claims of multilingual quality.
+See [legacy two-host podcast architecture, setup and limitations](docs/TWO_HOST_PODCAST.md). The existing neural benchmark instructions below remain applicable; access approval and listening review must precede claims of multilingual quality.
 
 ## Start on Windows
 
@@ -29,7 +29,7 @@ In another terminal:
 npm.cmd --prefix frontend run dev -- --host 127.0.0.1
 ```
 
-Open http://127.0.0.1:5173. Vite forwards `/api` to port 8001. Install FFmpeg/FFprobe and make both available on PATH for episode validation. Ollama must serve http://127.0.0.1:11434 with `gemma3:4b` installed for conversation mode. Existing Ollama installations do not need reinstalling.
+Open http://127.0.0.1:5173. Vite forwards `/api` to port 8001. Install FFmpeg/FFprobe and make both available on PATH for episode validation. Audio Studio conversation mode needs its isolated environment and a free hosted-provider key, not Ollama. The retained legacy conversation endpoint needs Ollama at http://127.0.0.1:11434 with `gemma3:4b` if explicitly used. Existing Ollama installations do not need reinstalling.
 
 ## Configuration
 

@@ -319,7 +319,7 @@ class AudioTests(OfflineCase):
   for a,b in zip(manifest['turns'],result['episode']['turns']):self.assertEqual(a['text'],b['text'])
  def test_failed_script_preserves_prior_outputs(self):
   out=self.root/'out';out.mkdir();(out/'episode_script.txt').write_text('previous transcript',encoding='utf-8')
-  options=build.EpisodeOptions(settings=self.settings(),out=out,client=FakeLLM([providers.ProviderError('offline')]),skip_tts=True)
+  options=build.EpisodeOptions(settings=self.settings(),out=out,client=FakeLLM([providers.ProviderError('offline')]),skip_tts=True,summary_fallback=False)
   with self.assertRaises(scripts.StoryGenerationError):build.generate_episode_from_stories([STORY],options)
   self.assertEqual((out/'episode_script.txt').read_text(),'previous transcript');self.assertEqual(read_json(out/'generation_progress.json')['failed_story_id'],STORY['story_id'])
 
@@ -391,5 +391,24 @@ class AudioRecoveryChecks(OfflineCase):
   engine=Empty()
   with self.assertRaises(audio.AudioError):asyncio.run(audio.cached_turn(engine,{'text':'Fact'},'voice','+0%','+0Hz',self.root,sleep=no_sleep))
   self.assertEqual(engine.calls,3);self.assertEqual(list(self.root.glob('*.mp3')),[])
+
+
+class WebBoundaryLibraryChecks(OfflineCase):
+ def test_all_grouped_and_enrichment_source_links_survive(self):
+  story=normalize_story({**STORY,'coverage':[{'publisher':'Second publisher','original_url':'https://second.example/story','published':'2026-12-26'}],'context_sources':[{'publisher':'Third publisher','url':'https://third.example/story'}]})
+  self.assertEqual({source['url'] for source in story['sources']},{STORY['url'],'https://second.example/story','https://third.example/story'})
+ def test_full_context_length_and_truncation_are_honest(self):
+  raw={**STORY,'body_text':'source words '*700,'providers':['exa'],'match_scope':'expanded_window'}
+  story=normalize_story(raw)
+  self.assertTrue(story['context_truncated']);self.assertGreater(story['original_body_characters'],6000);self.assertLessEqual(len(story['body_text']),6000)
+  self.assertEqual(story['metadata']['providers'],['exa']);self.assertEqual(raw['body_text'],'source words '*700)
+ def test_progress_reports_real_script_stages(self):
+  events=[];scripts.generate_script([STORY],FakeLLM(),self.settings(),self.root/'out',progress=lambda *values:events.append(values))
+  names=[event[0] for event in events]
+  self.assertIn('extracting_facts',names);self.assertIn('writing_dialogue',names);self.assertEqual(names[-1],'script_ready')
+ def test_new_jobs_generate_new_scripts_but_retry_reuses_checkpoint(self):
+  settings=self.settings();settings.story_cache_dir=self.root/'job1';one=FakeLLM();scripts.process_story(one,STORY,1,1,settings,random.Random(1))
+  retry=FakeLLM();scripts.process_story(retry,STORY,1,1,settings,random.Random(1));self.assertEqual(len(retry.calls),0)
+  settings.story_cache_dir=self.root/'job2';two=FakeLLM();scripts.process_story(two,STORY,1,1,settings,random.Random(1));self.assertEqual(len(two.calls),2)
 
 if __name__=='__main__':unittest.main(verbosity=2)

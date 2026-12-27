@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import tempfile
 import wave
+from .events import notify
 from .config import ROOT,Settings
 from .utils import atomic_json,count_words,digest,normalize_tts,read_json,publish_bundle
 
@@ -35,7 +36,7 @@ def require_ffmpeg():
 
 def run_ffmpeg(arguments,timeout=180):
  try:
-  result=subprocess.run([require_ffmpeg(),'-hide_banner','-nostdin','-y',*map(str,arguments)],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=timeout,check=False)
+  result=subprocess.run([require_ffmpeg(),'-hide_banner','-nostdin','-y',*map(str,arguments)],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=timeout,check=False,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
  except subprocess.TimeoutExpired:raise AudioError('FFmpeg timed out; incomplete output was not published.') from None
  if result.returncode:raise AudioError('FFmpeg conversion failed. Check input audio format and available disk space.')
  return result
@@ -93,11 +94,21 @@ def check_controls(settings):
 
 async def verify_voices(engine,settings):
  if settings.voice_a==settings.voice_b:raise AudioError('Two distinct voices are required.')
- try:voices=await asyncio.wait_for(engine.list_voices(),timeout=30)
- except Exception:raise AudioError('Could not verify voice availability. Check internet/service status; no language fallback was used.') from None
+ voices=None
+ for attempt in range(3):
+  try:
+   voices=await asyncio.wait_for(engine.list_voices(),timeout=10)
+   if not isinstance(voices,list) or not voices:raise ValueError('Empty or malformed voice catalog.')
+   break
+  except Exception:
+   if attempt==2:
+    error=AudioError('The online voice catalog is temporarily unavailable. Saved scripts are intact.')
+    error.reason_code='voice_catalog_unavailable';raise error from None
+   await asyncio.sleep(2 if attempt==0 else 5)
  catalog={v['ShortName']:v for v in voices if isinstance(v,dict) and v.get('ShortName')}
  for voice in (settings.voice_a,settings.voice_b):
-  if voice not in catalog:raise AudioError('Selected voice is not available; use --list-voices.')
+  if voice not in catalog:
+   error=AudioError('Selected voice is not available; use --list-voices.');error.reason_code='voice_unavailable';raise error
   if catalog[voice].get('Locale')!='en-IN':raise AudioError('This standalone English pipeline requires two verified en-IN voices.')
  return [catalog[settings.voice_a],catalog[settings.voice_b]]
 
@@ -117,9 +128,13 @@ async def cached_turn(engine,turn,voice,rate,pitch,cache_dir,no_cache=False,slee
     seconds=decode_pcm(temp,wav)
     if not math.isfinite(seconds) or seconds<.08:raise AudioError('TTS returned an unusable audio segment.')
     os.replace(temp,path);return path,seconds,False
-   except Exception:
-    if attempt==2:raise AudioError('TTS turn failed after three attempts; prior valid turns remain cached.') from None
-    await sleep(2**attempt)
+   except Exception as error:
+    if attempt==2:
+     failure=AudioError('TTS turn failed after three attempts; prior valid turns remain cached.')
+     failure.reason_code='speech_timeout' if isinstance(error,TimeoutError) else 'speech_no_audio' if type(error).__name__=='NoAudioReceived' else 'speech_unavailable'
+     raise failure from None
+    # Give the unofficial online service a recovery interval rather than retrying rapidly.
+    await sleep(15*(attempt+1) if engine.name=='edge' else 2**attempt)
    finally:temp.unlink(missing_ok=True)
  finally:wav.unlink(missing_ok=True)
  raise AudioError('No completed TTS turn.')
@@ -191,7 +206,7 @@ def master_audio(voice,output,ambience=None,amb_volume=.045,episode_id='',thread
  finally:temp.unlink(missing_ok=True)
  return {'output':str(output),'duration_seconds':seconds,'voice_only':ambience is None,'two_pass_loudnorm':measured is not None,'warnings':warnings}
 
-async def render_episode(episode,output,settings=None,engine=None,ambience=None,no_cache=False):
+async def render_episode(episode,output,settings=None,engine=None,ambience=None,no_cache=False,progress=None,verified_voices=None):
  settings=(settings or Settings.from_env()).validate();check_controls(settings);require_ffmpeg()
  turns=episode.get('turns') or []
  if not turns or not episode.get('ai_voiced') or not episode.get('disclosure_included'):raise AudioError('Episode needs complete turns and explicit AI disclosure metadata.')
@@ -199,13 +214,16 @@ async def render_episode(episode,output,settings=None,engine=None,ambience=None,
  if 'synthetically generated' not in first:raise AudioError('The spoken disclosure must be prefixed to the episode.')
  if any(t.get('speaker') not in ('host_a','host_b') or not t.get('text') or normalize_tts(t['text'])!=t['text'] for t in turns):raise AudioError('Transcript must be exact normalized speech with valid speaker labels.')
  if any(a['speaker']==b['speaker'] for a,b in zip(turns,turns[1:])):raise AudioError('Speakers must alternate.')
- engine=engine or EdgeEngine();voices=await verify_voices(engine,settings)
+ notify(progress,'checking_voices','Verifying two distinct Indian-English voices.')
+ engine=engine or EdgeEngine();voices=verified_voices if verified_voices is not None else await verify_voices(engine,settings)
+ if settings.voice_a==settings.voice_b or [row.get('ShortName') for row in voices]!=[settings.voice_a,settings.voice_b] or any(row.get('Locale')!='en-IN' for row in voices):raise AudioError('Verified voice catalog does not match selected voices.')
  output=Path(output);output.parent.mkdir(parents=True,exist_ok=True);rows=[]
  manifest_path=output.parent/'episode_manifest.json'
  try:
   with tempfile.TemporaryDirectory(prefix='audio-studio-pcm-',dir=output.parent) as directory:
    directory=Path(directory);segments=[]
    for index,turn in enumerate(turns):
+    notify(progress,'generating_audio',f'Generating or resuming speech turn {index+1} of {len(turns)}.',index,len(turns))
     a=turn['speaker']=='host_a';voice=settings.voice_a if a else settings.voice_b
     path,seconds,hit=await cached_turn(engine,turn,voice,settings.rate_a if a else settings.rate_b,settings.pitch_a if a else settings.pitch_b,settings.audio_cache_dir,no_cache)
     pcm=directory/f'turn-{index:04d}.wav';decode_pcm(path,pcm)
@@ -213,6 +231,7 @@ async def render_episode(episode,output,settings=None,engine=None,ambience=None,
     rows.append({'turn_index':index,'speaker':turn['speaker'],'host_name':episode.get('hosts',{}).get(turn['speaker'],turn['speaker']),'voice':voice,'text':turn['text'],'word_count':words,'speech_seconds':round(seconds,5),'pause_seconds':pause/1000,'actual_wpm':round(words/seconds*60,2),'cache_hit':hit,'story_ids':turn.get('story_ids',[]),'segment_tag':turn.get('segment_tag','')})
    voice_path=directory/'complete voice.wav';timeline=stitch_waves(segments,voice_path)
    for row,timing in zip(rows,timeline):row.update(timing)
+   notify(progress,'mastering_audio','Combining ordered voices and validating the final MP3.')
    result=master_audio(voice_path,directory/output.name,ambience,settings.amb_volume,episode['episode_id'],settings.ffmpeg_threads)
    result['output']=str(output)
    speech=sum(row['speech_seconds'] for row in rows);pauses=sum(row['pause_seconds'] for row in rows)

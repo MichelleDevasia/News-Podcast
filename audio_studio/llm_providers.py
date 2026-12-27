@@ -138,18 +138,23 @@ class LLMProviders:
   names={'groq':('GROQ_API_KEY',),'cloudflare':('CF_ACCOUNT_ID','CF_API_TOKEN'),'openrouter':('OPENROUTER_API_KEY',)}[provider]
   return all(bool(os.environ.get(name)) for name in names)
  def chat_json(self,system_prompt,user_prompt,temperature=.35):
-  failures=[]
+  failures=[];safe_failures=[]
   with self.lock:
    for provider in self.settings.provider_order:
-    if not self._configured(provider):failures.append(provider+': not configured');continue
+    if not self._configured(provider):
+     failures.append(provider+': not configured');safe_failures.append({'provider':provider,'reason_code':'not_configured'});continue
     models=[self.settings.groq_model,*self.settings.groq_fallback_models] if provider=='groq' else [self.settings.cf_model] if provider=='cloudflare' else [self.settings.openrouter_models[0]]
     for model in dict.fromkeys(models):
      try:return self._chat(provider,model,system_prompt,user_prompt,temperature)
      except ProviderError as error:
       reason=f'{provider}: {type(error).__name__}'
       if isinstance(error,HttpFailure):reason+=f' HTTP {error.status}'
+      code='quota_limit' if isinstance(error,QuotaError) else 'provider_error'
+      if isinstance(error,QuotaError) and str(error).startswith('Single request'):code='request_too_large'
+      safe_failures.append({'provider':provider,'reason_code':code,'error_type':type(error).__name__,**({'http_status':error.status} if isinstance(error,HttpFailure) else {})})
       failures.append(reason);self.log(reason)
-   raise ProviderError('No provider completed the story. '+'; '.join(failures))
+      if isinstance(error,HttpFailure) and error.status==401:break
+   error=ProviderError('No provider completed the story. '+'; '.join(failures));error.failures=safe_failures;raise error
  def _chat(self,provider,model,system,user,temperature):
   settings=self.settings;input_tokens=token_estimate(system+user)+80
   bucket=provider+(':'+model if provider=='groq' else '')
@@ -162,11 +167,11 @@ class LLMProviders:
    account=os.environ['CF_ACCOUNT_ID']
    if not re.fullmatch(r'[A-Za-z0-9_-]+',account):raise ProviderError('Invalid Cloudflare account identifier.')
    url=f'https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}'
-   auth={'Authorization':'Bearer '+os.environ['CF_API_TOKEN']}
+   auth={'Authorization':'Bearer '+os.environ['CF_API_TOKEN'].strip()}
   elif provider=='openrouter':
    self._precheck_openrouter()
-   neurons=0;url=OPENROUTER_URL;auth={'Authorization':'Bearer '+os.environ['OPENROUTER_API_KEY']}
-  else:neurons=0;url=GROQ_URL;auth={'Authorization':'Bearer '+os.environ['GROQ_API_KEY']}
+   neurons=0;url=OPENROUTER_URL;auth={'Authorization':'Bearer '+os.environ['OPENROUTER_API_KEY'].strip()}
+  else:neurons=0;url=GROQ_URL;auth={'Authorization':'Bearer '+os.environ['GROQ_API_KEY'].strip()}
   payload={'messages':[{'role':'system','content':system},{'role':'user','content':user}], 'temperature':temperature,'response_format':{'type':'json_object'}}
   if provider=='groq':
    payload.update(model=model,max_completion_tokens=settings.max_completion_tokens)
@@ -212,7 +217,7 @@ class LLMProviders:
   if self.openrouter_checked:return
   self.openrouter_checked=True
   try:
-   value,_=self.transport.request('https://openrouter.ai/api/v1/key',headers={'Authorization':'Bearer '+os.environ['OPENROUTER_API_KEY']},timeout=self.settings.timeout)
+   value,_=self.transport.request('https://openrouter.ai/api/v1/key',headers={'Authorization':'Bearer '+os.environ['OPENROUTER_API_KEY'].strip()},timeout=self.settings.timeout)
   except HttpFailure as error:
    if error.status in (401,403):
     self.openrouter_denied=True;raise ProviderError('OpenRouter key check failed.') from None
@@ -236,7 +241,7 @@ class GeminiGrounder:
   text=json.dumps({'headline':story['headline'],'queries':brief.get('followup_queries',[])[:2]})
   payload={'contents':[{'parts':[{'text':'Find only missing background for this news story. Return factual background with citations. Do not infer local crowds, reactions or sales. '+text}]}], 'tools':[{'google_search':{}}], 'generationConfig':{'maxOutputTokens':700}}
   try:
-   data,_=self.transport.request('https://generativelanguage.googleapis.com/v1beta/models/'+s.gemini_model+':generateContent',payload,{'x-goog-api-key':os.environ['GEMINI_API_KEY']},s.timeout)
+   data,_=self.transport.request('https://generativelanguage.googleapis.com/v1beta/models/'+s.gemini_model+':generateContent',payload,{'x-goog-api-key':os.environ['GEMINI_API_KEY'].strip()},s.timeout)
    candidates=data.get('candidates') or [];candidate=candidates[0] if candidates else {}
    chunks=candidate.get('groundingMetadata',{}).get('groundingChunks',[])
    sources=[{'title':chunk['web'].get('title',''),'url':chunk['web'].get('uri','')} for chunk in chunks if chunk.get('web',{}).get('uri','').startswith('https://')]

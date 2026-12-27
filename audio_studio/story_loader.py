@@ -1,6 +1,7 @@
 """Black-box JSON input. Never imports, calls or mutates the news collector."""
 from pathlib import Path
 import re
+import copy
 import warnings
 from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
 from .config import PROMPT_VERSION
@@ -21,6 +22,8 @@ def normalize_story(raw,index=1):
  headline=clean_text(raw.get('headline') or raw.get('title') or raw.get('representative_title'))
  body=next((clean_text(raw[k]) for k in ['body_text','enriched_context','full_text','context','content','summary','snippet'] if clean_text(raw.get(k))), '')
  if not headline or not body:raise ValueError(f'Story #{index} needs a headline/title and nonempty source body/context.')
+ original_body_characters=len(body)
+ context_origin=next((key for key in ['body_text','enriched_context','full_text','context','content','summary','snippet'] if clean_text(raw.get(key))), 'unknown')
  if len(body)>6000:
   body=body[:6000];cut=body.rfind(' ')
   if cut>5800:body=body[:cut]
@@ -29,13 +32,18 @@ def normalize_story(raw,index=1):
  source=clean_text(raw.get('source_name') or raw.get('source_id') or raw.get('source')) or (clean_text(domains[0]) if domains else 'Unknown source')
  url=clean_text(raw.get('url') or raw.get('link') or raw.get('original_url'))
  if url and not canonical_url(url):raise ValueError(f'Story #{index} has an invalid source URL.')
- reports=raw.get('sources') or raw.get('coverage') or raw.get('articles') or []
+ reports=[]
+ for field in ('sources','coverage','articles','context_sources'):
+  if isinstance(raw.get(field),list):reports.extend(raw[field])
  sources=[{'source_name':source,'url':url,'published_at':clean_text(raw.get('published_at') or raw.get('pub_date') or raw.get('date'))}]
  for report in reports:
   if isinstance(report,dict):
    link=clean_text(report.get('original_url') or report.get('url') or report.get('link'))
-   if canonical_url(link) and link not in [s['url'] for s in sources]:sources.append({'source_name':clean_text(report.get('publisher') or report.get('source_name')),'url':link,'published_at':clean_text(report.get('published_at'))})
- return {'story_id':sid,'headline':headline,'body_text':body,'source_name':source,'published_at':sources[0]['published_at'],'url':url,'sources':sources}
+   if canonical_url(link) and link not in [s['url'] for s in sources]:sources.append({'source_name':clean_text(report.get('publisher') or report.get('source_name')),'url':link,'published_at':clean_text(report.get('published_at') or report.get('published') or report.get('publication_date'))})
+ return {'summary':clean_text(raw.get('summary') or raw.get('snippet')), 'story_id':sid,'headline':headline,'body_text':body,'source_name':source,'published_at':sources[0]['published_at'],'url':url,'sources':sources,
+  'context_origin':raw.get('context_origin',context_origin),'original_body_characters':max(original_body_characters,raw.get('original_body_characters',0) if isinstance(raw.get('original_body_characters',0),int) else 0),
+  'context_truncated':bool(raw.get('context_truncated') or original_body_characters>6000),
+  'metadata':copy.deepcopy(raw.get('metadata') or {key:raw[key] for key in ('providers','domains','match_scope','match_reason','rank','context_sources','coverage') if key in raw})}
 
 def tokens(text):
  stop={'the','and','for','with','from','that','this','after','into','news','says','over','more','than','will','has','its','day','report','update'}

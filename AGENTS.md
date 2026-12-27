@@ -52,3 +52,10 @@
 - The root view is a compact introduction; /#studio opens the existing briefing application. Preserve mounted studio state and pending jobs across introduction/studio navigation, browser back and forward.
 - Provide a visible keyboard-accessible studio entry button in addition to deliberate left-swipe entry. Preserve vertical scrolling, reduced-motion preferences and zero provider retrieval on introduction interaction.
 - Channel names in the introduction are an informational media showcase, not partners or guaranteed ingestion sources. Do not imply affiliation or live coverage.
+
+## Audio Studio web boundary
+
+- Audio Studio uses separate /api/audio-studio endpoints and an isolated worker. Do not change the news provider pipeline, constants, news_service, test_pipeline CLI, search form, news request serializer or collection behavior to integrate audio.
+- Snapshot the exact ordered displayed stories, full merged context, coverage and source metadata. Audio retries reuse that immutable snapshot, never run the collector, never silently deduplicate or trim story counts and never fall back to Ollama/legacy audio.
+- Audio Studio currently supports English/en-IN only. Keep language gating, explicit Indian-English voice labels and source-only grounding. Its automatic duration is independent of the collector's target_minutes setting.
+- Require complete source coverage, exact speech/transcript timing and a validated MP3 before returning success. Preserve the previous browser episode on regeneration failure. Do not expose provider credentials, worker paths or opaque job IDs in logs.
