@@ -1,6 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {INDIA_OPTIONS} from './india-options';
 async function setup(page:Page){
+ await page.route('**/api/audio-studio/capabilities',r=>r.fulfill({json:{ready:true,engine:'audio_studio',language:'en',accent:'en-IN',quality_verified:false,voice_catalog_verified:false,automatic_duration_formula:'0.75 + 1.5 * story_count'}}));
  await page.route('**/api/options',r=>r.fulfill({json:INDIA_OPTIONS}));
  await page.route('**/api/health',r=>r.fulfill({json:{status:'healthy'}}));
  await page.route('**/api/episode/capabilities',r=>r.fulfill({json:{languages:{},durations:[5,10,15,20,30]}}));

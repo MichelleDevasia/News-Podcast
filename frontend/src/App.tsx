@@ -7,11 +7,13 @@ import { BriefingForm } from './components/BriefingForm';
 import { NewsSection } from './components/NewsSection';
 import { PodcastPlayer } from './components/PodcastPlayer';
 import { PipelineStatus } from './components/PipelineStatus';
-import { episodeRequest, storyCards, hasProviderFailures } from './services/pipeline';
+import { getAudioStudioCapabilities,generateStudioAudio } from './services/audioStudio';
+import type {AudioStudioCapabilities,AudioStudioEpisodeResult} from './types/audioStudio';
+import { episodeRequest, storyCards, orderedStories, hasProviderFailures } from './services/pipeline';
 import { StatsStrip } from './components/StatsStrip';
-import { getOptions, getHealth, fetchNews, generatePodcastAudio, getSpeechCapabilities, ApiError } from './services/api';
+import { getOptions, getHealth, fetchNews, generatePodcastAudio, ApiError } from './services/api';
 import type { OptionsResponse } from './types/options';
-import type { NewsRequest, NewsResponse, PipelineMeta, EpisodeProgress, EpisodeResult, EpisodeTurn, SpeechCapabilities } from './types/news';
+import type { NewsRequest, NewsResponse, PipelineMeta, EpisodeProgress, EpisodeTurn } from './types/news';
 import './App.css';
 
 function getInitialTheme(): 'dark' | 'light' {
@@ -57,19 +59,22 @@ function App() {
 
   const [mode,setMode] = useState<"conversation"|"narration">("conversation");
   const [targetMinutes,setTargetMinutes] = useState(5);
-  const [previous,setPrevious] = useState<EpisodeResult[]>([]);
+  const [previous,setPrevious] = useState<AudioStudioEpisodeResult[]>([]);
   const [turns,setTurns] = useState<EpisodeTurn[]>([]);
-  const [episodeInfo,setEpisodeInfo] = useState<EpisodeResult|null>(null);
+  const [episodeInfo,setEpisodeInfo] = useState<AudioStudioEpisodeResult|null>(null);
   const [episodeProgress,setEpisodeProgress] = useState<EpisodeProgress|null>(null);
   const [spokenTime,setSpokenTime] = useState(0);
+  const [audioSelectionPending,setAudioSelectionPending]=useState(false);
+  const audioAttempt=useRef(0);
   const retryJob = useRef<string|undefined>(undefined);
   const episodeController=useRef<AbortController|null>(null);
   useEffect(()=>()=>episodeController.current?.abort(),[]);
-  const [speech,setSpeech] = useState<SpeechCapabilities|null>(null);
+  const handleAudioSelectionChange=useCallback((pending:boolean)=>{setAudioSelectionPending(pending);if(pending){episodeController.current?.abort();audioAttempt.current++;retryJob.current=undefined;setLoadingPodcast(false);setPodcastError(null);setEpisodeProgress(null);}},[]);
+  const [speech,setSpeech] = useState<AudioStudioCapabilities|null>(null);
   const [speechError,setSpeechError] = useState('');
   useEffect(()=>{
     let current=true;
-    getSpeechCapabilities().then(value=>{if(current)setSpeech(value)}).catch(()=>{if(current)setSpeechError('Speech readiness could not be checked. Generation will report any unavailable voices.');});
+    getAudioStudioCapabilities().then(value=>{if(current)setSpeech(value)}).catch(()=>{if(current)setSpeechError('Audio Studio readiness could not be checked. News reading is unaffected.');});
     return ()=>{current=false};
   },[]);
   const [selectedAccent,setSelectedAccent] = useState('com');
@@ -200,20 +205,24 @@ function App() {
   // Generate Podcast Audio from Real Articles
   const handleGeneratePodcast = async () => {
     if (!newsData || !currentRequest) return;
+    if(mode==='conversation'&&audioUnavailable){setPodcastError(audioUnavailable);return;}
 
+    if(audioSelectionPending){setPodcastError("Your filters changed. Click Find my stories to refresh the news before generating audio.");return;}
     const version = versionRef.current;
+    const attempt=++audioAttempt.current;
+    episodeController.current?.abort();
     setLoadingPodcast(true);
     setPodcastError(null);
     setEpisodeProgress({job_id:"",state:"running",stage:"preparing",message:"Preparing the selected news conversation"});
 
     episodeController.current=new AbortController();
-    const podcastReq = episodeRequest(newsData,currentRequest,selectedAccent,targetMinutes,mode);
 
     try {
-      const episode = await generatePodcastAudio(podcastReq,status=>{
-        if(version===versionRef.current)setEpisodeProgress(status);
-      },retryJob.current,episodeController.current.signal);
-      if (version !== versionRef.current) return;
+      const progress=(status:EpisodeProgress)=>{if(version===versionRef.current&&attempt===audioAttempt.current)setEpisodeProgress(status)};
+      const episode = mode==='conversation'
+        ?await generateStudioAudio(newsData,currentRequest.language,progress,retryJob.current,episodeController.current.signal)
+        :await generatePodcastAudio(episodeRequest(newsData,currentRequest,selectedAccent,targetMinutes,mode),progress,retryJob.current,episodeController.current.signal);
+      if (version !== versionRef.current||attempt!==audioAttempt.current) return;
       if(episodeInfo) setPrevious(items=>[...items,episodeInfo]);
       setAudioBlob(episode.audio);
       setTurns(episode.turns);
@@ -223,13 +232,17 @@ function App() {
       }, 150);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to generate podcast audio';
-      if (version === versionRef.current) {
+      if (version === versionRef.current&&attempt===audioAttempt.current) {
         setPodcastError(msg);retryJob.current=err instanceof ApiError?err.jobId:undefined;
       }
     } finally {
-      if (version === versionRef.current) setLoadingPodcast(false);
+      if (version === versionRef.current&&attempt===audioAttempt.current) setLoadingPodcast(false);
     }
   };
+
+  const audioUnavailable=audioSelectionPending ? "Your filters changed. Click Find my stories to refresh news before generating audio." : currentRequest?.language!=='en' ? 'Audio Studio currently supports English only. Your selected-language news remains available; no English substitution will be made.'
+    : !speech ? speechError||'Checking Audio Studio readiness...'
+    : !speech.ready ? (speech.reasons??['Audio Studio is not ready.']).join(' ') : '';
 
   return (
     <>
@@ -276,6 +289,7 @@ function App() {
       {/* Briefing Studio / Preferences Form */}
       <div ref={studioRef} hidden={!showStudio&&!!newsData}>
           <BriefingForm
+          onAudioSelectionChange={handleAudioSelectionChange}
             options={options}
             loading={loadingNews}
             onFetchNews={handleFetchNews}
@@ -331,22 +345,28 @@ function App() {
       {/* News Results Section */}
       {newsData && (
         <div ref={resultsRef} className="results-area">
-          {mode==='conversation'&&<p role="note">{speech ? speech.languages[currentRequest?.language??'en']?.available
-            ?`Local speech available${speech.neural_available?' (neural voices; listening review required)':' (two Windows US-English desktop voices; select United States accent)'}.`
-            :'Two local voices are not installed for the selected language. Complete the neural TTS setup before generation.' :speechError||'Checking local speech readiness...'}</p>}
-          <label className="episode-format">Episode format <select value={mode} disabled={loadingPodcast} onChange={e=>setMode(e.target.value as typeof mode)}>
-            <option value="conversation">AI conversation (local Ollama)</option><option value="narration">Article narration (length follows stories)</option>
+          {mode==='conversation'&&<div className="episode-format" role="note"><div>
+            <p>Audio uses the retrieved {newsData.category} stories for {options?.states_uts.find(entry=>entry.code===(currentRequest?.state??''))?.label??'All India'}. Submit Find my stories after changing filters.</p>
+            <p>Audio Studio: free hosted AI conversation, with Ananya and Karthik using Indian-English voices.</p>
+            <p data-testid="audio-auto-duration">About {(.75+1.5*orderedStories(newsData).length).toFixed(2)} minutes for {orderedStories(newsData).length} stories. Actual duration depends on source detail.</p>
+            <p>The news form's minute and accent settings remain unchanged; this audio mode uses automatic timing and Indian English.</p>
+            <p>{audioUnavailable||'Local setup is ready. Online voice availability is verified during generation; listening review is still required.'}</p>
+            <button type="button" disabled={loadingPodcast} onClick={()=>{setSpeech(null);setSpeechError('');void getAudioStudioCapabilities().then(setSpeech).catch(()=>setSpeechError('Audio Studio readiness could not be checked.'));}}>Check Audio Studio</button>
+          </div></div>}
+          <label className="episode-format">Episode format <select value={mode} disabled={loadingPodcast} onChange={e=>{setMode(e.target.value as typeof mode);retryJob.current=undefined;setPodcastError(null);}}>
+            <option value="conversation">AI conversation (Audio Studio)</option><option value="narration">Article narration (existing voice setup)</option>
           </select></label>
           <NewsSection
             newsData={newsData}
             loadingPodcast={loadingPodcast}
             onGeneratePodcast={handleGeneratePodcast}
+            generationDisabled={mode==='conversation'&&Boolean(audioUnavailable)}
           />
         </div>
       )}
 
       {/* Dedicated Podcast Audio Player & Included Stories */}
-      {audioBlob && newsData && (
+      {audioBlob && newsData && !audioSelectionPending && (
         <div ref={playerRef} className="episode-area">
           {previous.map((entry,index)=><span key={index}><button onClick={()=>{
             if(!episodeInfo)return;
@@ -357,8 +377,8 @@ function App() {
           {episodeInfo?.warnings.map((warning,index)=><p key={index} role="note">{warning}</p>)}
           <details className="episode-transcript"><summary>Episode transcript</summary>{turns.map((turn,i) => {
             const active=episodeInfo?.timeline.some(chunk=>chunk.turn_index===i&&spokenTime>=chunk.start&&spokenTime<chunk.end);
-            return <p key={i} aria-current={active?'true':undefined}><b>Host {turn.host}</b> {active?<mark>{turn.text}</mark>:turn.text}</p>;
-          })}</details>
+            return <p key={i} aria-current={active?'true':undefined}><b>Host {turn.host}{episodeInfo?.hosts?.[turn.host] ? ` - ${episodeInfo.hosts[turn.host]}` : ''}</b> {active?<mark>{turn.text}</mark>:turn.text}</p>;
+          })}{Boolean(episodeInfo?.sources?.length)&&<ul>{episodeInfo?.sources?.map((source,index)=><li key={index}>{source.url?<a href={source.url} target="_blank" rel="noreferrer">{source.source_name||'Original report'}</a>:source.source_name}</li>)}</ul>}</details>
           <PodcastPlayer
             audioBlob={audioBlob}
             category={newsData.category}

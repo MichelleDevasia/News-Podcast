@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState,useEffect } from 'react';
 import {Icon} from './Icon';
 import type { OptionsResponse } from '../types/options';
 import type { NewsRequest } from '../types/news';
 import './BriefingForm.css';
 
 interface BriefingFormProps {
+  onAudioSelectionChange?:(pending:boolean)=>void;
   options: OptionsResponse | null;
   loading: boolean;
   onFetchNews: (request: NewsRequest, accent: string, minutes: number) => void;
@@ -16,7 +17,7 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
   options,
   loading,
   onFetchNews,
-  onClose,selectedState,onStateChange,request,
+  onClose,selectedState,onStateChange,request,onAudioSelectionChange,
 }) => {
   const country = 'IN' as const;
   const [categories, setCategories] = useState<string[]>(['General']);
@@ -42,6 +43,11 @@ export const BriefingForm: React.FC<BriefingFormProps> = ({
     setMaxArticles(request.max_articles);setLanguage(request.language);setAutoTranslate(request.auto_translate??true);
     }
   }
+  // Audio must use the submitted search, not an older snapshot behind edited controls.
+  useEffect(()=>{
+    const pending=Boolean(request&&(state!==(request.state??'')||cityKeyword.trim()!==(request.city_keyword??'').trim()||query.trim()!==(request.query??'').trim()||JSON.stringify(categories)!==JSON.stringify(request.categories?.length?request.categories:[request.category])||window!==(request.date_window??'48h')||language!==request.language||maxArticles!==request.max_articles||autoTranslate!==(request.auto_translate??true)));
+    onAudioSelectionChange?.(pending);
+  },[request,state,cityKeyword,query,categories,window,language,maxArticles,autoTranslate,onAudioSelectionChange]);
   // Form submission
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

@@ -9,12 +9,13 @@ interface NewsSectionProps {
   newsData: NewsResponse;
   loadingPodcast: boolean;
   onGeneratePodcast: () => void;
+  generationDisabled?:boolean;
 }
 
 export const NewsSection: React.FC<NewsSectionProps> = ({
   newsData,
   loadingPodcast,
-  onGeneratePodcast,
+  onGeneratePodcast,generationDisabled=false,
 }) => {
   const { category,country,source,sentiment_summary } = newsData;
   const main_articles=newsData.stories ? storyCards(newsData) : newsData.main_articles;
@@ -78,12 +79,12 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
             type="button"
             className="generate-podcast-btn"
             onClick={onGeneratePodcast}
-            disabled={loadingPodcast}
+            disabled={loadingPodcast||generationDisabled}
           >
             {loadingPodcast ? (
               <>
                 <span className="podcast-btn-spinner"></span>
-                <span>Synthesizing Podcast Audio...</span>
+                <span>Preparing Your Podcast...</span>
               </>
             ) : (
               <>
@@ -226,12 +227,12 @@ export const NewsSection: React.FC<NewsSectionProps> = ({
           type="button"
           className="generate-podcast-btn bottom-btn"
           onClick={onGeneratePodcast}
-          disabled={loadingPodcast}
+          disabled={loadingPodcast||generationDisabled}
         >
           {loadingPodcast ? (
             <>
               <span className="podcast-btn-spinner"></span>
-              <span>Synthesizing Podcast Audio...</span>
+              <span>Preparing Your Podcast...</span>
             </>
           ) : (
             <>
