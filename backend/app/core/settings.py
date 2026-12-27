@@ -60,7 +60,8 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         item = urlsplit(origin)
         if item.scheme not in {'http', 'https'} or not item.netloc or item.path or item.query or item.fragment or item.username:
             raise ValueError('FRONTEND_ORIGINS must contain HTTP(S) origins')
-    directory = Path(value('ARTIFACT_DIRECTORY', 'data'))
+    default_dir = '/tmp/news-podcast-data' if value('VERCEL', '') else 'data'
+    directory = Path(value('ARTIFACT_DIRECTORY', default_dir))
     if not directory.is_absolute():
         directory = ROOT / directory
     return Settings(

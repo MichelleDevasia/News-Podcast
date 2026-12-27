@@ -52,7 +52,8 @@ class AudioStudioRequest(BaseModel):
 class AudioStudioJobs:
  def __init__(self,root=None,python=None,retention_hours=None):
   self.base=Path(root) if root else settings.artifact_directory/'audio-studio-jobs'
-  self.python=Path(python or os.environ.get('AUDIO_STUDIO_PYTHON') or (REPO/'audio_studio/.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')))
+  default_python = sys.executable if os.environ.get('VERCEL') else (REPO/'audio_studio/.venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python'))
+  self.python=Path(python or os.environ.get('AUDIO_STUDIO_PYTHON') or default_python)
   self.retention_hours=retention_hours or settings.retention_hours
   self.lock=threading.RLock();self.active=set();self.probe=None
  def root(self):self.base.mkdir(parents=True,exist_ok=True);return self.base.resolve()
