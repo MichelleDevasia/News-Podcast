@@ -303,3 +303,7 @@ from backend.app.news_pipeline.orchestrator import run_pipeline
 def preview_briefing(request: BriefingRequest):
     clusters, diagnostics = run_pipeline(request)
     return {"clusters": clusters, "diagnostics": diagnostics}
+
+# Audio-only bridge; existing news routes, options and provider pipeline are unchanged.
+from backend.app.services.audio_studio_jobs import router as audio_studio_router
+app.include_router(audio_studio_router)
