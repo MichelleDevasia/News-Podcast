@@ -324,7 +324,7 @@ function App() {
         <div className="app-error-banner" role="alert">
           <span className="error-icon">⚠️</span>
           <div className="error-details">
-            <strong>Podcast Audio Notice:</strong> {podcastError}
+            <strong>Podcast Audio Notice:</strong> Audio could not be completed. Open Briefing details for more information.
           </div>
           <button
             type="button"
@@ -336,16 +336,15 @@ function App() {
         </div>
       )}
 
-      <PipelineStatus meta={pipelineMeta} onRetry={currentRequest&&!newsError?()=>handleFetchNews(currentRequest):undefined} />
+      {(pipelineMeta||newsData||loadingPodcast||episodeInfo||podcastError)&&(
+        <details className="pipeline-status" data-testid="briefing-details">
+          <summary>Briefing details</summary>
+          <PipelineStatus embedded meta={pipelineMeta} onRetry={currentRequest&&!newsError?()=>handleFetchNews(currentRequest):undefined} />
       {loadingPodcast&&episodeProgress&&<p className="episode-progress-line" role="status">{episodeProgress.message}
         {typeof episodeProgress.elapsed_seconds==='number'&&<> | Elapsed {Math.floor(episodeProgress.elapsed_seconds/60)}:{String(Math.floor(episodeProgress.elapsed_seconds%60)).padStart(2,'0')}</>}
         {typeof episodeProgress.stage_elapsed_seconds==='number'&&<> | This step {Math.floor(episodeProgress.stage_elapsed_seconds/60)}:{String(Math.floor(episodeProgress.stage_elapsed_seconds%60)).padStart(2,'0')}</>}
       </p>}
-
-      {/* News Results Section */}
-      {newsData && (
-        <div ref={resultsRef} className="results-area">
-          {mode==='conversation'&&<div className="episode-format" role="note"><div>
+          {newsData&&mode==='conversation'&&<div className="episode-format" role="note"><div>
             <p>Audio uses the retrieved {newsData.category} stories for {options?.states_uts.find(entry=>entry.code===(currentRequest?.state??''))?.label??'All India'}. Submit Find my stories after changing filters.</p>
             <p>Audio Studio: free hosted AI conversation, with Ananya and Karthik using Indian-English voices.</p>
             <p data-testid="audio-auto-duration">About {(.75+1.5*orderedStories(newsData).length).toFixed(2)} minutes for {orderedStories(newsData).length} stories. Actual duration depends on source detail.</p>
@@ -353,6 +352,15 @@ function App() {
             <p>{audioUnavailable||'Local setup is ready. Online voice availability is verified during generation; listening review is still required.'}</p>
             <button type="button" disabled={loadingPodcast} onClick={()=>{setSpeech(null);setSpeechError('');void getAudioStudioCapabilities().then(setSpeech).catch(()=>setSpeechError('Audio Studio readiness could not be checked.'));}}>Check Audio Studio</button>
           </div></div>}
+          {podcastError&&<div><h3>Audio issue</h3><p>{podcastError}</p></div>}
+          {episodeInfo&&<p>Speech: {episodeInfo.voice_provider} · {episodeInfo.voices.join(' / ')}{episodeInfo.duration_seconds>0?` · ${(episodeInfo.duration_seconds/60).toFixed(1)} minutes`:''}</p>}
+          {episodeInfo?.warnings.map((warning,index)=><p key={index} role="note">{warning}</p>)}
+        </details>
+      )}
+
+      {/* News Results Section */}
+      {newsData && (
+        <div ref={resultsRef} className="results-area">
           <label className="episode-format">Episode format <select value={mode} disabled={loadingPodcast} onChange={e=>{setMode(e.target.value as typeof mode);retryJob.current=undefined;setPodcastError(null);}}>
             <option value="conversation">AI conversation (Audio Studio)</option><option value="narration">Article narration (existing voice setup)</option>
           </select></label>
@@ -373,8 +381,6 @@ function App() {
             setPrevious(items=>items.map((item,i)=>i===index?episodeInfo:item));
             setAudioBlob(entry.audio);setTurns(entry.turns);setEpisodeInfo(entry);setSpokenTime(0);
           }}>Listen to alternate version {index+1}</button><button onClick={()=>setPrevious(items=>items.filter((_,i)=>i!==index))}>Delete version {index+1}</button></span>)}
-          {episodeInfo&&<p>Speech: {episodeInfo.voice_provider} · {episodeInfo.voices.join(' / ')}{episodeInfo.duration_seconds>0?` · ${(episodeInfo.duration_seconds/60).toFixed(1)} minutes`:''}</p>}
-          {episodeInfo?.warnings.map((warning,index)=><p key={index} role="note">{warning}</p>)}
           <details className="episode-transcript"><summary>Episode transcript</summary>{turns.map((turn,i) => {
             const active=episodeInfo?.timeline.some(chunk=>chunk.turn_index===i&&spokenTime>=chunk.start&&spokenTime<chunk.end);
             return <p key={i} aria-current={active?'true':undefined}><b>Host {turn.host}{episodeInfo?.hosts?.[turn.host] ? ` - ${episodeInfo.hosts[turn.host]}` : ''}</b> {active?<mark>{turn.text}</mark>:turn.text}</p>;

@@ -80,9 +80,10 @@ for(const [language,state] of [['en',''],['ml','KL'],['ta','TN'],['hi','DL'],['k
    categories:['Technology & Software','Science & Space Exploration'],language,
    date_window:'48h',lookback_days:2,max_articles:5,target_minutes:10,region_keywords:[],
    strict_country:true,strict_category:true});
+  await expect(page.getByTestId('briefing-details')).not.toHaveAttribute('open','');
+  await page.getByTestId('briefing-details').locator(':scope > summary').click();
   await expect(page.getByRole('status').filter({hasText:'0 / 5 stories'})).toBeVisible();
   await expect(page.locator('.app-error-banner')).toHaveCount(0);
-  await page.getByText('Debug details (pipeline response)',{exact:true}).click();
   await expect(page.locator('details pre')).toContainText('"shortfall": 5');
   await page.getByRole('button',{name:'Retry',exact:true}).click();
   await expect.poll(()=>requests.length).toBe(2);
@@ -106,13 +107,14 @@ for(const count of [5,10]) {
   await page.getByRole('button',{name:'Find my stories'}).click();
   await expect(page.locator('#news-results article')).toHaveCount(count);
   await expect(page.locator('.secondary-list li')).toHaveCount(count-1);
-  await expect(page.getByRole('status').filter({hasText:count+' / '+count+' stories'})).toBeVisible();
+  await expect(page.getByRole('status').filter({hasText:count+' / '+count+' stories'})).not.toBeVisible();
   await expect(page.locator('#news-results .article-badge').filter({hasText:'Top India fallback'})).toHaveCount(count/5);
   await expect(page.locator('.app-error-banner')).toHaveCount(0);
   await expect(page.locator('.lead-article-headline a')).toHaveAttribute('href',data.stories[0].link);
-  const details=page.locator('details').filter({has:page.getByText('Debug details (pipeline response)',{exact:true})});
+  const details=page.getByTestId('briefing-details');
   await expect(details.locator('pre')).not.toBeVisible();
-  await details.locator('summary').click();
+  await details.locator(':scope > summary').click();
+  await expect(page.getByRole('status').filter({hasText:count+' / '+count+' stories'})).toBeVisible();
   expect(JSON.parse(await details.locator('pre').innerText())).toEqual(data.pipeline_meta);
   await page.locator('.generate-podcast-btn').first().click();
   await expect.poll(()=>episodes.length).toBe(1);
@@ -132,6 +134,8 @@ test('only provider failure plus a real shortfall produces the warning banner',a
  await page.getByRole('button',{name:'Find my stories'}).click();
  await expect(page.locator('#news-results article')).toHaveCount(3);
  await expect(page.locator('.app-error-banner')).toHaveCount(1);
+ await expect(page.getByRole('status').filter({hasText:'3 / 5 stories'})).not.toBeVisible();
+ await page.getByTestId('briefing-details').locator(':scope > summary').click();
  await expect(page.getByRole('status').filter({hasText:'3 / 5 stories'})).toBeVisible();
 });
 
@@ -160,6 +164,8 @@ test('existing Chrome player decodes, seeks, changes speed/volume and downloads 
  await page.locator('#count-range').fill('1');
  await page.getByRole('button',{name:'Find my stories'}).click();
  await page.locator('.generate-podcast-btn').first().click();
+ await expect(page.getByText('Story 1: Summary reading fallback.',{exact:true})).not.toBeVisible();
+ await page.getByTestId('briefing-details').locator(':scope > summary').click();
  await expect(page.getByText('Story 1: Summary reading fallback.',{exact:true})).toBeVisible();
  const player=page.locator('#podcast-player audio');
  await expect.poll(()=>player.evaluate((a:HTMLAudioElement)=>a.duration)).toBeGreaterThan(1);
@@ -202,6 +208,8 @@ test('job progress, measured transcript timing and failed regeneration preserve 
  await page.goto('/#studio');
  await page.getByRole('button',{name:'Find my stories'}).click();
  await page.locator('.generate-podcast-btn').first().click();
+ await expect(page.getByTestId('briefing-details')).not.toHaveAttribute('open','');
+ await page.getByTestId('briefing-details').locator(':scope > summary').click();
  await expect(page.getByRole('status').filter({hasText:'Speech chunks 1 / 4'})).toBeVisible();
  await expect(page.getByRole('status').filter({hasText:'Elapsed 10:02'})).toBeVisible();
  await expect(page.getByRole('status').filter({hasText:'This step 0:43'})).toBeVisible();
@@ -218,7 +226,8 @@ test('job progress, measured transcript timing and failed regeneration preserve 
  expect(await player.getAttribute('src')).toBe(previousSource);
  await expect(page.getByText('Episode transcript',{exact:true})).toBeVisible();
  await page.locator('.generate-podcast-btn').first().click();
- await expect(page.getByRole('alert')).toContainText('Speech stopped');
+ await expect(page.getByRole('alert')).toContainText('Audio could not be completed');
+ await expect(page.getByTestId('briefing-details')).toContainText('Speech stopped');
  expect(await player.getAttribute('src')).toBe(previousSource);
  await page.getByRole('button',{name:'Retry Generation'}).click();
  await expect(page.getByText('Regenerated discussion.',{exact:false})).toBeVisible();
@@ -284,7 +293,9 @@ test('audio cannot refetch news and preserves coverage, rich context and form bu
  await page.route('**/api/episode/**',r=>{oldAudioCalls++;return r.abort()});
  await page.route('**/api/audio-studio/jobs',r=>{audioPayload=r.request().postDataJSON();return r.fulfill({status:503,json:{detail:'Fixture provider failure'}})});
  await page.goto('/#studio');await page.getByLabel('Target episode length').selectOption('10');await page.getByRole('button',{name:'Find my stories'}).click();
- await page.locator('.generate-podcast-btn').first().click();await expect(page.getByRole('alert')).toContainText('Fixture provider failure');
+ await page.locator('.generate-podcast-btn').first().click();await expect(page.getByRole('alert')).toContainText('Audio could not be completed');
+ await page.getByTestId('briefing-details').locator(':scope > summary').click();
+ await expect(page.getByTestId('briefing-details')).toContainText('Fixture provider failure');
  expect((audioPayload as {stories:ArticleItem[]}).stories).toEqual(data.stories);expect(newsCalls).toBe(1);expect(oldAudioCalls).toBe(0);
  await expect(page.locator('#news-results article')).toHaveCount(5);
 });
@@ -294,6 +305,7 @@ test('non-English news remains readable while Audio Studio refuses silent Englis
  await page.route('**/api/audio-studio/jobs',r=>{audioCalls++;return r.abort()});
  await page.goto('/#studio');await page.locator('#lang-select').selectOption('ml');await page.getByRole('button',{name:'Find my stories'}).click();
  await expect(page.locator('#news-results article')).toHaveCount(5);await expect(page.locator('.generate-podcast-btn').first()).toBeDisabled();
+ await page.getByTestId('briefing-details').locator(':scope > summary').click();
  await expect(page.getByRole('note').filter({hasText:'no English substitution'})).toBeVisible();expect(audioCalls).toBe(0);
 });
 
@@ -302,7 +314,7 @@ test('missing Audio Studio setup does not disable news exploration',async({page}
  let newsCalls=0;await page.route('**/api/news',r=>{newsCalls++;return r.fulfill({json:news(5)})});
  await page.goto('/#studio');await page.getByRole('button',{name:'Find my stories'}).click();
  await expect(page.locator('#news-results article')).toHaveCount(5);await expect(page.locator('.generate-podcast-btn').first()).toBeDisabled();
- expect(newsCalls).toBe(1);await expect(page.getByRole('note').filter({hasText:'Configure a free provider.'})).toBeVisible();
+ expect(newsCalls).toBe(1);await page.getByTestId('briefing-details').locator(':scope > summary').click();await expect(page.getByRole('note').filter({hasText:'Configure a free provider.'})).toBeVisible();
 });
 
 
@@ -313,7 +325,9 @@ test('mismatched completed audio is rejected without changing displayed news',as
  await page.route('**/api/audio-studio/jobs/*',r=>r.fulfill({json:{state:'completed',stage:'completed',message:'Ready'}}));
  await page.route('**/api/audio-studio/jobs/*/result',r=>r.fulfill({json:{mp3:'ZmFrZQ==',turns:[{host:'A',text:'Different story'}],timeline:[{turn_index:0,start:0,end:1}],snapshot_story_ids:['wrong-story'],ai_voiced:true,disclosure_included:true,language:'en',accent:'en-IN'}}));
  await page.goto('/#studio');await page.getByRole('button',{name:'Find my stories'}).click();await page.locator('.generate-podcast-btn').first().click();
- await expect(page.getByRole('alert')).toContainText('different story snapshot');await expect(page.locator('#podcast-player audio')).toHaveCount(0);
+ await expect(page.getByRole('alert')).toContainText('Audio could not be completed');
+ await page.getByTestId('briefing-details').locator(':scope > summary').click();
+ await expect(page.getByTestId('briefing-details')).toContainText('different story snapshot');await expect(page.locator('#podcast-player audio')).toHaveCount(0);
  await expect(page.locator('#news-results article')).toHaveCount(1);expect(newsCalls).toBe(1);
 });
 
@@ -345,4 +359,24 @@ test('resuming an old snapshot validates it and creates a fresh job on conflict'
  },data);
  expect(posted).toHaveLength(2);expect(posted[0]?.request_id).toBe('a'.repeat(32));expect(posted[1]?.request_id).not.toBe('a'.repeat(32));
  expect(posted[1]?.category).toBe('Health & Medicine');expect(posted[1]?.stories).toEqual(data.stories);
+});
+
+
+test('briefing details start closed, open by keyboard and never start audio',async({page})=>{
+ await setup(page);let audioCalls=0;
+ await page.route('**/api/news',r=>r.fulfill({json:news(5)}));
+ await page.route('**/api/audio-studio/jobs',r=>{audioCalls++;return r.abort();});
+ await page.goto('/#studio');await page.getByRole('button',{name:'Find my stories'}).click();
+ const details=page.getByTestId('briefing-details');const summary=details.locator(':scope > summary');
+ await expect(details).not.toHaveAttribute('open','');
+ await expect(details.locator('pre')).not.toBeVisible();
+ await expect(page.getByRole('button',{name:'Check Audio Studio'})).not.toBeVisible();
+ await expect(page.getByTestId('audio-auto-duration')).not.toBeVisible();
+ await expect(page.locator('.generate-podcast-btn').first()).toBeVisible();
+ await summary.focus();await summary.press('Enter');
+ await expect(details.locator('pre')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Check Audio Studio'})).toBeVisible();
+ await expect(page.getByTestId('audio-auto-duration')).toBeVisible();
+ await summary.press('Space');await expect(details.locator('pre')).not.toBeVisible();
+ expect(audioCalls).toBe(0);
 });
